@@ -1,0 +1,113 @@
+{
+  "_comment": "ACE COMBAT 8 複座機（WSO/RIO/複数名搭乗）判定テーブル。enabled を変更するだけで対象機体を調整できます。",
+  "aircraft": [
+    {
+      "id": "f14a",
+      "name": "F-14A Tomcat",
+      "role": "Fighter",
+      "crew": 2,
+      "seatRole": "RIO",
+      "enabled": true,
+      "patterns": ["f14a", "f-14a", "f14_a", "pp.*f14a", "f14a_"]
+    },
+    {
+      "id": "f14d",
+      "name": "F-14D Super Tomcat",
+      "role": "Fighter",
+      "crew": 2,
+      "seatRole": "RIO",
+      "enabled": true,
+      "patterns": ["f14d", "f-14d", "f14_d", "pp.*f14d", "f14d_"]
+    },
+    {
+      "id": "f15e",
+      "name": "F-15E Strike Eagle",
+      "role": "Attacker",
+      "crew": 2,
+      "seatRole": "WSO",
+      "enabled": true,
+      "patterns": ["f15e", "f-15e", "f15_e", "pp.*f15e", "f15e_"]
+    },
+    {
+      "id": "fa18f",
+      "name": "F/A-18F Super Hornet",
+      "role": "Multirole",
+      "crew": 2,
+      "seatRole": "WSO",
+      "enabled": true,
+      "patterns": ["fa18f", "f18f", "f/a-18f", "fa_18f", "pp.*18f"]
+    },
+    {
+      "id": "f4e",
+      "name": "F-4E Phantom II",
+      "role": "Multirole",
+      "crew": 2,
+      "seatRole": "WSO",
+      "enabled": true,
+      "patterns": ["f4e", "f-4e", "f4_e", "f04e", "pp.*f4e", "pp.*f04e"]
+    },
+    {
+      "id": "mig31b",
+      "name": "MiG-31B Foxhound",
+      "role": "Fighter",
+      "crew": 2,
+      "seatRole": "WSO",
+      "enabled": true,
+      "patterns": ["mig31b", "mig-31b", "mig31", "mg31", "pp.*31b"]
+    },
+    {
+      "id": "a6e",
+      "name": "A-6E Intruder",
+      "role": "Attacker",
+      "crew": 2,
+      "seatRole": "BN",
+      "enabled": true,
+      "patterns": ["a6e", "a-6e", "a6_e", "a06e", "pp.*a6e", "pp.*a06e"]
+    },
+    {
+      "id": "su34",
+      "name": "Su-34 Fullback",
+      "role": "Attacker",
+      "crew": 2,
+      "seatRole": "WSO",
+      "enabled": true,
+      "patterns": ["su34", "su-34", "su_34", "pp.*su34"]
+    },
+    {
+      "id": "su30sm",
+      "name": "Su-30SM -MHY-",
+      "role": "Multirole",
+      "crew": 2,
+      "seatRole": "WSO",
+      "enabled": true,
+      "patterns": ["su30sm", "su-30sm", "su30_sm", "su30", "su-30", "pp.*su30", "pp.*30sm", "pp.*s30"]
+    },
+    {
+      "id": "ea6b",
+      "name": "EA-6B Prowler",
+      "role": "Jammer",
+      "crew": 4,
+      "seatRole": "ECMO",
+      "enabled": true,
+      "patterns": ["ea6b", "ea-6b", "ea6_b", "ea06b", "e06b", "pp.*ea6b", "pp.*e06b"]
+    },
+    {
+      "id": "ea18g",
+      "name": "EA-18G Growler",
+      "role": "Jammer",
+      "crew": 2,
+      "seatRole": "EWO",
+      "enabled": true,
+      "patterns": ["ea18g", "ea-18g", "ea18_g", "pp.*18g"]
+    },
+    {
+      "id": "ea36",
+      "name": "EA-36 Barricader",
+      "role": "Jammer",
+      "crew": 2,
+      "seatRole": "EWO",
+      "enabled": false,
+      "patterns": ["ea36", "ea-36", "barricader"]
+    }
+  ]
+}

@@ -1,0 +1,63 @@
+{
+  "language": "ja",
+  "subtitleLanguage": "auto",
+  "requireTwoSeater": true,
+  "ipc": {
+    "udpEnabled": true,
+    "udpHost": "127.0.0.1",
+    "udpPort": 48100,
+    "fileEnabled": true,
+    "eventFilePath": "./runtime/events.jsonl",
+    "filePollIntervalMs": 15
+  },
+  "audio": {
+    "provider": "prerecorded",
+    "masterVolume": 0.4,
+    "radioEffect": {
+      "enabled": true,
+      "highPassHz": 320,
+      "lowPassHz": 3300,
+      "drive": 1.4,
+      "noiseLevel": 0.012,
+      "pttBeep": true,
+      "pttVolume": 0.35,
+      "pttInGapMs": 100,
+      "pttOutEnabled": true,
+      "pttOutGapMs": 100
+    },
+    "avoidImmediateRepeat": true,
+    "maxQueueSize": 4,
+    "globalCooldownMs": 3000,
+    "ducking": {
+      "enabled": true,
+      "volumeMultiplier": 0.65,
+      "fadeDownMs": 60,
+      "skipInterruptEvents": false,
+      "pttFollowsDucking": true,
+      "timeoutMs": 15000
+    }
+  },
+  "input": {
+    "flareGamepadEnabled": true,
+    "flarePollIntervalMs": 50
+  },
+  "timing": {
+    "aircraftIntroDelayMs": 2500
+  },
+  "overlay": {
+    "enabled": true,
+    "topRatio": 0.21,
+    "widthRatio": 0.65,
+    "fontFamily": "Noto Sans JP",
+    "fontSize": 22,
+    "speakerColor": "#63F0A8",
+    "textColor": "#F2FAFF",
+    "lingerMs": 900,
+    "fadeInMs": 0,
+    "fadeOutMs": 0
+  },
+  "logging": {
+    "level": "info",
+    "showTelemetryHeartbeat": false
+  }
+}

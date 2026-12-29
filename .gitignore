@@ -1,0 +1,22 @@
+# ビルド・パッケージ出力
+/bin/
+/dist/
+
+# 実行時ログ・IPC・参照音声（容量大・ローカル環境用）
+/runtime/
+
+# 中間生成物
+*.obj
+*.lib
+*.exp
+*.pdb
+*.log
+
+# OS・エディタ一時ファイル
+.DS_Store
+Thumbs.db
+desktop.ini
+*.tmp
+*.bak
+.vscode/
+.idea/

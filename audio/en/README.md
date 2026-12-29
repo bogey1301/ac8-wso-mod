@@ -1,0 +1,38 @@
+# Prerecorded Audio (WAV) & Subtitle Guide
+
+Place `.wav` files under the event folders in this directory. They are automatically loaded at startup, filtered through the radio DSP effect, and preloaded into memory.
+
+## Recommended Format
+- Format: **WAV (uncompressed PCM 16-bit)**
+- Channels: Mono recommended (stereo is downmixed automatically at load time)
+- Sample rate: `24000 Hz`, `44100 Hz`, or `48000 Hz`
+- Filenames: Any name works (e.g., `missile_01.wav`, `missile_02.wav`). Multiple files are played randomly while avoiding immediate repeats.
+
+## Event Folders
+- `sfx/` — `ptt_in.wav` / `ptt_out.wav` (radio transmission start/end beeps)
+- `missile_alert/` — Incoming missile alert (`MISSILE ALERT` only)
+- `stall_warning/` — Stall warning (suppressed during PSM)
+- `low_altitude/` — Terrain proximity warning (follows HUD `PULL UP`)
+- `damage_taken/` — Aircraft hit / damage taken
+- `flare_deployed/` — Flare deployed
+- `flare_low/` — Flares running low
+- `flare_empty/` — Out of flares
+- `flare_reloading/` — Flare pressed while both launchers are reloading
+- `high_g/` — High-G turn (default `cooldownMs: 45000`, `chance: 0.25`)
+- `low_ammo/` — Low ammo (Gun, MSL, SP1, SP2)
+- `enemy_destroyed/` — Enemy / ground target destroyed (default `cooldownMs: 35000`, `chance: 0.4`)
+- `aircraft_changed/` — Two-seater intro line (first launch only; suppressed on M1 & M2)
+
+## Subtitles (`subtitles.json`)
+Edit [subtitles.json](subtitles.json) in the same folder to customize overlay subtitles:
+- `speaker`: Speaker label (leave empty to auto-display the aircraft seat role: `WSO` / `RIO` / `BN` / `ECMO` / `EWO`)
+- `events`: Default subtitle per event
+- `clips`: `"folder/filename.wav": "subtitle text"` for per-clip overrides (takes priority over `events`)
+
+## Replacing Voices
+1. Export your recorded or synthesized voice lines as uncompressed PCM 16-bit WAV.
+2. Replace the `.wav` files in the corresponding event folder.
+3. Update `clips` in `subtitles.json` if needed.
+4. Re-run `.\scripts\package-mod.ps1` to rebuild the release ZIP, or copy the files into `ue4ss\Mods\AC8WsoMod\companion\audio\<lang>\` and restart the game.
+
+*Radio filter intensity, noise, and PTT beeps (`pttBeep`, `pttInGapMs`, `pttOutEnabled`, `pttOutGapMs`) can be tuned under `audio.radioEffect` in `companion\config\app.json`.*

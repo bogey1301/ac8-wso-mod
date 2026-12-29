@@ -1,0 +1,103 @@
+{
+  "_comment": "priority が大きいほど優先。interrupt=true のイベントは再生中の低優先度音声を即座に中断します。chance (0..1) は発火確率（省略時は 1.0）。",
+  "events": {
+    "missile_alert": {
+      "enabled": true,
+      "priority": 100,
+      "interrupt": true,
+      "cooldownMs": 10000,
+      "folder": "missile_alert",
+      "label": "ミサイル警報"
+    },
+    "stall_warning": {
+      "enabled": true,
+      "priority": 90,
+      "interrupt": true,
+      "cooldownMs": 12000,
+      "folder": "stall_warning",
+      "label": "失速警報"
+    },
+    "low_altitude": {
+      "enabled": true,
+      "priority": 85,
+      "interrupt": true,
+      "cooldownMs": 15000,
+      "folder": "low_altitude",
+      "label": "低高度警報"
+    },
+    "damage_taken": {
+      "enabled": true,
+      "priority": 80,
+      "interrupt": true,
+      "cooldownMs": 8000,
+      "folder": "damage_taken",
+      "label": "被弾"
+    },
+    "flare_empty": {
+      "enabled": true,
+      "priority": 75,
+      "interrupt": true,
+      "cooldownMs": 25000,
+      "folder": "flare_empty",
+      "label": "フレア枯渇"
+    },
+    "flare_reloading": {
+      "enabled": true,
+      "priority": 72,
+      "interrupt": false,
+      "cooldownMs": 6000,
+      "folder": "flare_reloading",
+      "label": "フレアリロード中"
+    },
+    "flare_low": {
+      "enabled": true,
+      "priority": 70,
+      "interrupt": false,
+      "cooldownMs": 30000,
+      "folder": "flare_low",
+      "label": "フレア残量低下"
+    },
+    "flare_deployed": {
+      "enabled": true,
+      "priority": 65,
+      "interrupt": false,
+      "cooldownMs": 6000,
+      "folder": "flare_deployed",
+      "label": "フレア使用"
+    },
+    "high_g": {
+      "enabled": true,
+      "priority": 55,
+      "interrupt": false,
+      "cooldownMs": 45000,
+      "chance": 0.25,
+      "folder": "high_g",
+      "label": "高G負荷"
+    },
+    "low_ammo": {
+      "enabled": true,
+      "priority": 50,
+      "interrupt": false,
+      "cooldownMs": 15000,
+      "folder": "low_ammo",
+      "label": "残弾低下"
+    },
+    "enemy_destroyed": {
+      "enabled": true,
+      "priority": 45,
+      "interrupt": false,
+      "cooldownMs": 35000,
+      "chance": 0.4,
+      "folder": "enemy_destroyed",
+      "label": "敵機撃墜"
+    },
+    "aircraft_changed": {
+      "enabled": true,
+      "priority": 40,
+      "interrupt": false,
+      "cooldownMs": 5000,
+      "folder": "aircraft_changed",
+      "label": "複座機搭乗"
+    }
+  }
+}
