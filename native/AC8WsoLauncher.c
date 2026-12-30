@@ -25,6 +25,7 @@ typedef wchar_t WCHAR;
 #define NULL ((void*)0)
 #define DLL_PROCESS_ATTACH 1
 #define MAX_PATH_BUF 520
+#define MAX_CMD_BUF 1080
 #define INVALID_FILE_ATTRIBUTES ((DWORD)0xFFFFFFFFu)
 #define FILE_ATTRIBUTE_DIRECTORY ((DWORD)0x00000010u)
 #define STARTF_USESHOWWINDOW ((DWORD)0x00000001u)
@@ -113,6 +114,75 @@ static BOOL join_path(WCHAR* dst, size_t cap, const WCHAR* base_dir, const WCHAR
     return TRUE;
 }
 
+static BOOL get_parent_dir(const WCHAR* path, WCHAR* out_dir, size_t cap)
+{
+    size_t len = wlen(path);
+    if (len == 0 || len >= cap) return FALSE;
+    while (len > 0 && (path[len - 1] == L'\\' || path[len - 1] == L'/'))
+    {
+        len--;
+    }
+    while (len > 0 && path[len - 1] != L'\\' && path[len - 1] != L'/')
+    {
+        len--;
+    }
+    if (len == 0) return FALSE;
+    if (len > 3) len--;
+    if (len + 1 > cap) return FALSE;
+    for (size_t i = 0; i < len; i++) out_dir[i] = path[i];
+    out_dir[len] = L'\0';
+    return TRUE;
+}
+
+static BOOL file_exists(const WCHAR* path)
+{
+    DWORD attr = GetFileAttributesW(path);
+    return attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY) == 0;
+}
+
+static BOOL has_config_in(const WCHAR* dir)
+{
+    WCHAR cfg_buf[MAX_PATH_BUF];
+    if (!join_path(cfg_buf, MAX_PATH_BUF, dir, L"\\config\\app.json")) return FALSE;
+    return file_exists(cfg_buf);
+}
+
+static BOOL append_str(WCHAR* dst, size_t cap, size_t* pos, const WCHAR* src)
+{
+    size_t slen = wlen(src);
+    if (*pos + slen + 1 > cap) return FALSE;
+    for (size_t i = 0; i < slen; i++) dst[*pos + i] = src[i];
+    *pos += slen;
+    dst[*pos] = L'\0';
+    return TRUE;
+}
+
+static BOOL resolve_data_companion_dir(const WCHAR* dll_dir, WCHAR* out_dir, size_t cap, BOOL* out_is_same_dir)
+{
+    // 1. 同一フォルダ統合配置（従来の手動展開互換）
+    if (has_config_in(dll_dir))
+    {
+        size_t pos = 0;
+        if (!append_str(out_dir, cap, &pos, dll_dir)) return FALSE;
+        if (out_is_same_dir) *out_is_same_dir = TRUE;
+        return TRUE;
+    }
+
+    // 2. ACE8 Mod Launcher 2 ファイル分離配置:
+    //    ...\Mods\AC8WsoModCompanion\companion -> ...\Mods\<DataMod>\companion
+    WCHAR mod_dir[MAX_PATH_BUF];
+    WCHAR mods_dir[MAX_PATH_BUF];
+    if (!get_parent_dir(dll_dir, mod_dir, MAX_PATH_BUF)) return FALSE;
+    if (!get_parent_dir(mod_dir, mods_dir, MAX_PATH_BUF)) return FALSE;
+
+    if (join_path(out_dir, cap, mods_dir, L"\\AC8WsoModCore\\companion") && has_config_in(out_dir))
+    {
+        if (out_is_same_dir) *out_is_same_dir = FALSE;
+        return TRUE;
+    }
+    return FALSE;
+}
+
 static void ensure_dirs_in(const WCHAR* base_dir)
 {
     WCHAR path_buf[MAX_PATH_BUF];
@@ -137,39 +207,49 @@ BOOL __stdcall _DllMainCRTStartup(HINSTANCE hinst, DWORD reason, LPVOID reserved
     return TRUE;
 }
 
-// Lua C 関数: runtime ディレクトリを作成するだけ（auto_launch_companion = false 時用）
+// Lua C 関数: Data 側 companion ディレクトリに runtime ディレクトリを作成するだけ（auto_launch_companion = false 時用）
 __declspec(dllexport) int __cdecl ensure_runtime_dirs(void* lua_state_unused)
 {
     (void)lua_state_unused;
-    WCHAR base_dir[MAX_PATH_BUF];
-    if (get_module_dir(base_dir, MAX_PATH_BUF))
+    WCHAR dll_dir[MAX_PATH_BUF];
+    WCHAR data_dir[MAX_PATH_BUF];
+    if (get_module_dir(dll_dir, MAX_PATH_BUF) &&
+        resolve_data_companion_dir(dll_dir, data_dir, MAX_PATH_BUF, NULL))
     {
-        ensure_dirs_in(base_dir);
+        ensure_dirs_in(data_dir);
     }
     return 0;
 }
 
-// Lua C 関数: runtime ディレクトリを作成し、同じフォルダの AC8WsoCompanion.exe を非表示で起動
+// Lua C 関数: runtime ディレクトリを作成し、AC8WsoCompanion.exe を非表示で起動
+// （同一フォルダ統合配置と ACE8 Mod Launcher 分離配置の両方に対応）
 __declspec(dllexport) int __cdecl launch_companion(void* lua_state_unused)
 {
     (void)lua_state_unused;
-    WCHAR base_dir[MAX_PATH_BUF];
+    WCHAR dll_dir[MAX_PATH_BUF];
+    WCHAR data_dir[MAX_PATH_BUF];
     WCHAR exe_path[MAX_PATH_BUF];
-    WCHAR cmd_line[MAX_PATH_BUF + 4];
+    WCHAR cmd_line[MAX_CMD_BUF];
+    BOOL is_same_dir = TRUE;
 
-    if (!get_module_dir(base_dir, MAX_PATH_BUF)) return 0;
-    ensure_dirs_in(base_dir);
+    if (!get_module_dir(dll_dir, MAX_PATH_BUF)) return 0;
+    if (!resolve_data_companion_dir(dll_dir, data_dir, MAX_PATH_BUF, &is_same_dir)) return 0;
+    ensure_dirs_in(data_dir);
 
-    if (!join_path(exe_path, MAX_PATH_BUF, base_dir, L"\\AC8WsoCompanion.exe")) return 0;
-    DWORD attr = GetFileAttributesW(exe_path);
-    if (attr == INVALID_FILE_ATTRIBUTES || (attr & FILE_ATTRIBUTE_DIRECTORY) != 0) return 0;
+    if (!join_path(exe_path, MAX_PATH_BUF, dll_dir, L"\\AC8WsoCompanion.exe")) return 0;
+    if (!file_exists(exe_path)) return 0;
 
-    size_t elen = wlen(exe_path);
-    if (elen + 3 > (MAX_PATH_BUF + 4)) return 0;
-    cmd_line[0] = L'"';
-    for (size_t i = 0; i < elen; i++) cmd_line[i + 1] = exe_path[i];
-    cmd_line[elen + 1] = L'"';
-    cmd_line[elen + 2] = L'\0';
+    size_t pos = 0;
+    cmd_line[0] = L'\0';
+    if (!append_str(cmd_line, MAX_CMD_BUF, &pos, L"\"")) return 0;
+    if (!append_str(cmd_line, MAX_CMD_BUF, &pos, exe_path)) return 0;
+    if (!append_str(cmd_line, MAX_CMD_BUF, &pos, L"\"")) return 0;
+    if (!is_same_dir)
+    {
+        if (!append_str(cmd_line, MAX_CMD_BUF, &pos, L" --base-dir \"")) return 0;
+        if (!append_str(cmd_line, MAX_CMD_BUF, &pos, data_dir)) return 0;
+        if (!append_str(cmd_line, MAX_CMD_BUF, &pos, L"\"")) return 0;
+    }
 
     STARTUPINFOW si;
     PROCESS_INFORMATION pi;
@@ -188,7 +268,7 @@ __declspec(dllexport) int __cdecl launch_companion(void* lua_state_unused)
         FALSE,
         flags,
         NULL,
-        base_dir,
+        data_dir,
         &si,
         &pi);
     if (ok)

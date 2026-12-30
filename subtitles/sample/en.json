@@ -1,0 +1,32 @@
+{
+  "_comment": "Fallback sample English subtitle definitions used when subtitles/en.json is missing or a clip key is not defined there.",
+  "speaker": "",
+  "events": {
+    "missile_alert": "[SAMPLE] Missile alert! Evade!",
+    "stall_warning": "[SAMPLE] Stalling! Full throttle!",
+    "low_altitude": "[SAMPLE] Pull up! Terrain ahead!",
+    "damage_taken": "[SAMPLE] We're hit! Check the aircraft!",
+    "flare_empty": "[SAMPLE] Out of flares!",
+    "flare_reloading": "[SAMPLE] Flares reloading!",
+    "flare_low": "[SAMPLE] Running low on flares!",
+    "flare_deployed": "[SAMPLE] Flares out!",
+    "high_g": "[SAMPLE] Heavy G's!",
+    "low_ammo": "[SAMPLE] Running low on ammo!",
+    "enemy_destroyed": "[SAMPLE] Target destroyed!",
+    "aircraft_changed": "[SAMPLE] Back seat checks out. Ready when you are"
+  },
+  "clips": {
+    "missile_alert/missile_alert_01.wav": "[SAMPLE] Missile! Break!",
+    "stall_warning/stall_warning_01.wav": "[SAMPLE] Stall alert! Open the throttle!",
+    "low_altitude/low_altitude_01.wav": "[SAMPLE] Too low! Pull up!",
+    "damage_taken/damage_taken_01.wav": "[SAMPLE] We're hit! Still flying!",
+    "flare_empty/flare_empty_01.wav": "[SAMPLE] No flares left!",
+    "flare_reloading/flare_reloading_01.wav": "[SAMPLE] Still reloading!",
+    "flare_low/flare_low_01.wav": "[SAMPLE] Running low on flares",
+    "flare_deployed/flare_deployed_01.wav": "[SAMPLE] Flares away!",
+    "high_g/high_g_01.wav": "[SAMPLE] Heavy G's",
+    "low_ammo/low_ammo_01.wav": "[SAMPLE] Ammo's low. Watch your bursts",
+    "enemy_destroyed/enemy_destroyed_01.wav": "[SAMPLE] Splash confirmed. Nice work",
+    "aircraft_changed/aircraft_changed_01.wav": "[SAMPLE] Back seat checks green. Ready anytime, Rex"
+  }
+}

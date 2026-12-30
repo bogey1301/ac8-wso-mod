@@ -2,6 +2,8 @@
 
 Place `.wav` files under the event folders in this directory. They are automatically loaded at startup, filtered through the radio DSP effect, and preloaded into memory.
 
+When `language` in `config/app.json` is set to `"auto"`, the companion reads `VoiceLanguage` from `System.sav` (read-only) and automatically switches to `audio/en/` for non-Japanese voice settings. For any event folder where real `.wav` files are not placed yet, playback automatically falls back to `audio/sample/en/<event>/` (beep WAVs) and then to in-memory synthetic beeps. Subtitle definitions live separately under `subtitles/<lang>.json` (with `subtitles/sample/en.json` as fallback).
+
 ## Recommended Format
 - Format: **WAV (uncompressed PCM 16-bit)**
 - Channels: Mono recommended (stereo is downmixed automatically at load time)
@@ -23,8 +25,8 @@ Place `.wav` files under the event folders in this directory. They are automatic
 - `enemy_destroyed/` — Enemy / ground target destroyed (default `cooldownMs: 35000`, `chance: 0.4`)
 - `aircraft_changed/` — Two-seater intro line (first launch only; suppressed on M1 & M2)
 
-## Subtitles (`subtitles.json`)
-Edit [subtitles.json](subtitles.json) in the same folder to customize overlay subtitles:
+## Subtitles (`subtitles/en.json`)
+Subtitle definitions are stored separately under [../../subtitles/en.json](../../subtitles/en.json) so additional subtitle languages can be added without touching `audio/` (see [../../subtitles/README.md](../../subtitles/README.md)):
 - `speaker`: Speaker label (leave empty to auto-display the aircraft seat role: `WSO` / `RIO` / `BN` / `ECMO` / `EWO`)
 - `events`: Default subtitle per event
 - `clips`: `"folder/filename.wav": "subtitle text"` for per-clip overrides (takes priority over `events`)
@@ -32,7 +34,7 @@ Edit [subtitles.json](subtitles.json) in the same folder to customize overlay su
 ## Replacing Voices
 1. Export your recorded or synthesized voice lines as uncompressed PCM 16-bit WAV.
 2. Replace the `.wav` files in the corresponding event folder.
-3. Update `clips` in `subtitles.json` if needed.
-4. Re-run `.\scripts\package-mod.ps1` to rebuild the release ZIP, or copy the files into `ue4ss\Mods\AC8WsoMod\companion\audio\<lang>\` and restart the game.
+3. Update `clips` in `subtitles/en.json` if needed.
+4. Re-run `.\scripts\package-mod.ps1 -CoreOnly` to rebuild the Core ZIP (`AC8WsoMod-Core-v<version>.zip`), or copy the files into `ue4ss\Mods\AC8WsoModCore\companion\audio\<lang>\` and restart the game.
 
 *Radio filter intensity, noise, and PTT beeps (`pttBeep`, `pttInGapMs`, `pttOutEnabled`, `pttOutGapMs`) can be tuned under `audio.radioEffect` in `companion\config\app.json`.*

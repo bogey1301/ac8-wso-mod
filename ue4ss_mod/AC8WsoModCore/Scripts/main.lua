@@ -1,4 +1,4 @@
--- ACE COMBAT 8 WSO Telemetry Mod (UE4SS Lua)
+-- AC8 WSO Mod Core (Lua, config, voice & subtitle assets) - requires AC8WsoModCompanion
 -- シングルプレイ / オフライン専用
 -- 役割:
 --   1. 現在の搭乗機クラス名 (例: BP_PlayerPlane_PPxxxx_<code>_C) を検出して外部アプリへ送信
@@ -6,7 +6,7 @@
 --   3. F8 キーで Pawn / PlayerController / HUD のクラス・プロパティ・関数をダンプ
 --   4. F9 キーで missile_alert のテストイベントを送信
 
-local MOD_NAME = "[AC8WsoMod]"
+local MOD_NAME = "[AC8WsoModCore]"
 local config = require("config")
 
 local UEHelpers = nil
@@ -20,7 +20,7 @@ local function log(msg)
     end
 end
 
--- この MOD (AC8WsoMod) のルートディレクトリを動的に解決（ACE8 Mod Launcher / 配布対応）
+-- この MOD (AC8WsoModCore) のルートディレクトリを動的に解決（ACE8 Mod Launcher / 配布対応）
 local function file_exists(path)
     if type(path) ~= "string" or path == "" then return false end
     local f = io.open(path, "rb")
@@ -51,7 +51,17 @@ local function is_absolute_win_path(p)
     return p:match("^[A-Za-z]:\\") ~= nil or p:match("^\\\\") ~= nil
 end
 
-local function get_mod_dir()
+local function parent_dir(path)
+    if type(path) ~= "string" or path == "" then return nil end
+    local norm = path:gsub("/", "\\"):gsub("\\+$", "")
+    local p = norm:match("^(.*)\\[^\\]+$")
+    if p and p ~= "" then
+        return p
+    end
+    return nil
+end
+
+local function get_data_mod_dir()
     local candidates = {}
 
     -- ① debug.getinfo から取得
@@ -71,12 +81,12 @@ local function get_mod_dir()
         end
     end
 
-    -- ③ package.path 内の AC8WsoMod\Scripts / AC8WsoTelemetry\Scripts エントリから取得
+    -- ③ package.path 内の AC8WsoModCore\Scripts エントリから取得
     if package and package.path then
         for entry in package.path:gmatch("[^;]+") do
             local norm = entry:gsub("/", "\\")
             local low = norm:lower()
-            if low:find("ac8wsomod\\scripts", 1, true) or low:find("ac8wsotelemetry\\scripts", 1, true) then
+            if low:find("ac8wsomodcore\\scripts", 1, true) then
                 local d = dir_of_scripts_file(norm)
                 if d then candidates[#candidates + 1] = d end
             end
@@ -84,12 +94,21 @@ local function get_mod_dir()
     end
 
     -- ④ カレントディレクトリ (Game\Binaries\Win64) からの相対パスを直接確認（io.popen は使わない）
-    candidates[#candidates + 1] = "ue4ss\\Mods\\AC8WsoMod"
-    candidates[#candidates + 1] = "Mods\\AC8WsoMod"
-    candidates[#candidates + 1] = "ue4ss\\Mods\\AC8WsoTelemetry"
-    candidates[#candidates + 1] = "Mods\\AC8WsoTelemetry"
+    candidates[#candidates + 1] = "ue4ss\\Mods\\AC8WsoModCore"
+    candidates[#candidates + 1] = "Mods\\AC8WsoModCore"
 
-    -- companion\AC8WsoCompanion.exe が実在する絶対パスを最優先採用
+    -- companion\config\app.json が実在する絶対パスを最優先採用
+    for _, d in ipairs(candidates) do
+        if is_absolute_win_path(d) and file_exists(d .. "\\companion\\config\\app.json") then
+            return d
+        end
+    end
+    for _, d in ipairs(candidates) do
+        if file_exists(d .. "\\companion\\config\\app.json") then
+            return d
+        end
+    end
+    -- 開発時フォールバック: AC8WsoCompanion.exe が存在するフォルダを採用
     for _, d in ipairs(candidates) do
         if is_absolute_win_path(d) and file_exists(d .. "\\companion\\AC8WsoCompanion.exe") then
             return d
@@ -100,7 +119,41 @@ local function get_mod_dir()
             return d
         end
     end
-    log("警告: companion\\AC8WsoCompanion.exe が見つかりません (候補数=" .. tostring(#candidates) .. ")")
+    log("警告: AC8WsoModCore のルートディレクトリが見つかりません (候補数=" .. tostring(#candidates) .. ")")
+    return nil
+end
+
+local function find_companion_bin_dir(data_mod_dir)
+    local candidates = {}
+
+    -- ① 同一フォルダ配置（開発時・手動統合配置）
+    if data_mod_dir then
+        candidates[#candidates + 1] = data_mod_dir .. "\\companion"
+
+        -- ② ACE8 Mod Launcher 2 ファイル分離配置（兄弟 MOD フォルダ）
+        local mods_dir = parent_dir(data_mod_dir)
+        if mods_dir then
+            candidates[#candidates + 1] = mods_dir .. "\\AC8WsoModCompanion\\companion"
+        end
+    end
+
+    -- ③ カレントディレクトリからの相対パスフォールバック
+    candidates[#candidates + 1] = "ue4ss\\Mods\\AC8WsoModCompanion\\companion"
+    candidates[#candidates + 1] = "Mods\\AC8WsoModCompanion\\companion"
+    candidates[#candidates + 1] = "ue4ss\\Mods\\AC8WsoModCore\\companion"
+    candidates[#candidates + 1] = "Mods\\AC8WsoModCore\\companion"
+
+    for _, d in ipairs(candidates) do
+        if is_absolute_win_path(d) and file_exists(d .. "\\AC8WsoCompanion.exe") then
+            return d
+        end
+    end
+    for _, d in ipairs(candidates) do
+        if file_exists(d .. "\\AC8WsoCompanion.exe") then
+            return d
+        end
+    end
+    log("警告: AC8WsoCompanion.exe が見つかりません (候補数=" .. tostring(#candidates) .. ")")
     return nil
 end
 
@@ -125,24 +178,28 @@ local function call_launcher_export(func_name)
 end
 
 local function setup_portable_companion()
-    local mod_dir = get_mod_dir()
-    if not mod_dir then return end
-    local exe_path = mod_dir .. "\\companion\\AC8WsoCompanion.exe"
+    local data_mod_dir = get_data_mod_dir()
+    if not data_mod_dir then return end
+
+    local bin_dir = find_companion_bin_dir(data_mod_dir)
+    if not bin_dir then return end
+
+    local exe_path = bin_dir .. "\\AC8WsoCompanion.exe"
     if not file_exists(exe_path) then return end
 
-    local runtime_dir = mod_dir .. "\\companion\\runtime"
+    local runtime_dir = data_mod_dir .. "\\companion\\runtime"
     local probes_dir = runtime_dir .. "\\probes"
     config.event_file_path = runtime_dir .. "\\events.jsonl"
     config.probe_dump_path = runtime_dir .. "\\probe_dump.txt"
     config.probe_archive_dir = probes_dir
     companion_exe_path = exe_path
-    launcher_dll_path = mod_dir .. "\\companion\\AC8WsoLauncher.dll"
+    launcher_dll_path = bin_dir .. "\\AC8WsoLauncher.dll"
 
     -- cmd.exe を出さずに runtime ディレクトリを事前作成
     if config.auto_launch_companion == false then
         call_launcher_export("ensure_runtime_dirs")
     end
-    log("ポータブル構成を検出: " .. exe_path)
+    log("ポータブル構成を検出: exe=" .. exe_path .. " / data=" .. data_mod_dir .. "\\companion")
 end
 
 local function launch_companion_if_configured()

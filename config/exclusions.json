@@ -27,44 +27,31 @@
   ],
   "missions": [
     {
-      "id": "prologue",
-      "name": "プロローグ（除外対象）",
+      "id": "ending_credits",
+      "name": "エンディング / エピローグ / エンドロール",
       "enabled": true,
       "patterns": [
-        "/game/maps/ingame/mission001/",
-        "(?:^|[^a-z0-9])pl_mission001(?:[^a-z0-9]|$)",
-        "(?:^|[^a-z0-9])mission001(?:[^a-z0-9]|$)"
-      ]
-    },
-    {
-      "id": "ending_demo",
-      "name": "エンディングデモ / カットシーン",
-      "enabled": true,
-      "patterns": [
-        "/game/maps/cinematics/",
         "(?:^|[^a-z0-9])pl_epilogue(?:[^a-z0-9]|$)",
         "(?:^|[^a-z0-9])pl_endcredits(?:[^a-z0-9]|$)",
-        "(?:^|[^a-z0-9])pl_cinmap\\d*(?:[^a-z0-9]|$)",
         "(?:^|[^a-z0-9])cin_ep",
         "(?:^|[^a-z0-9])ending(?:[^a-z0-9]|$)",
         "(?:^|[^a-z0-9])epilogue(?:[^a-z0-9]|$)",
         "(?:^|[^a-z0-9])credits(?:[^a-z0-9]|$)",
         "(?:^|[^a-z0-9])outro(?:[^a-z0-9]|$)",
-        "(?:^|[^a-z0-9])cutscene(?:[^a-z0-9]|$)",
-        "(?:^|[^a-z0-9])demo(?:[^a-z0-9]|$)",
-        "(?:^|[^a-z0-9])movie(?:[^a-z0-9]|$)",
         "エンディング",
         "エピローグ"
       ]
     },
     {
-      "id": "mission_14",
-      "name": "ミッション14（固定編成・除外対象）",
+      "id": "cinematics",
+      "name": "シネマティクス / カットシーン（リアルタイム・プリレンダ）",
       "enabled": true,
       "patterns": [
-        "/game/maps/ingame/mission015/",
-        "(?:^|[^a-z0-9])pl_mission015(?:[^a-z0-9]|$)",
-        "(?:^|[^a-z0-9])mission015(?:[^a-z0-9]|$)"
+        "/game/maps/cinematics/",
+        "(?:^|[^a-z0-9])pl_cinmap\\d*(?:[^a-z0-9]|$)",
+        "(?:^|[^a-z0-9])cutscene(?:[^a-z0-9]|$)",
+        "(?:^|[^a-z0-9])demo(?:[^a-z0-9]|$)",
+        "(?:^|[^a-z0-9])movie(?:[^a-z0-9]|$)"
       ]
     },
     {
@@ -76,6 +63,26 @@
         "/game/maps/hangar/",
         "/game/maps/transition/",
         "/game/maps/ingame/[^/]*_opening/"
+      ]
+    },
+    {
+      "id": "prologue",
+      "name": "プロローグ（除外対象）",
+      "enabled": true,
+      "patterns": [
+        "/game/maps/ingame/mission001/",
+        "(?:^|[^a-z0-9])pl_mission001(?:[^a-z0-9]|$)",
+        "(?:^|[^a-z0-9])mission001(?:[^a-z0-9]|$)"
+      ]
+    },
+    {
+      "id": "mission_14",
+      "name": "ミッション14（固定編成・除外対象）",
+      "enabled": true,
+      "patterns": [
+        "/game/maps/ingame/mission015/",
+        "(?:^|[^a-z0-9])pl_mission015(?:[^a-z0-9]|$)",
+        "(?:^|[^a-z0-9])mission015(?:[^a-z0-9]|$)"
       ]
     }
   ]

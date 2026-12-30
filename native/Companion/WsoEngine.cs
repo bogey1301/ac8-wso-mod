@@ -1,21 +1,9 @@
 // WSO イベント判定・除外ゲート・ダッキング・キュー制御エンジン
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Drawing;
-using System.Drawing.Drawing2D;
-using System.Drawing.Text;
 using System.Globalization;
-using System.IO;
-using System.Net;
-using System.Net.Sockets;
-using System.Runtime.InteropServices;
-using System.Text;
-using System.Text.RegularExpressions;
 using System.Threading;
-using System.Web.Script.Serialization;
-using System.Windows.Forms;
 using Timer = System.Threading.Timer;
 
 namespace AC8WsoCompanion
@@ -44,6 +32,7 @@ namespace AC8WsoCompanion
         private bool _inCutscene;
         private bool _playerIsWso;
         private bool _inFreeFlight;
+        private string _detectedVoiceLang = "";
         private string _detectedSubtitleLang = "";
         private MatchRule _currentExclusion;
         private bool _inSpecialSequence;
@@ -289,6 +278,25 @@ namespace AC8WsoCompanion
             }
         }
 
+        public void SetDetectedVoiceLanguage(string langCode, string source)
+        {
+            if (string.IsNullOrWhiteSpace(langCode)) return;
+            string norm = langCode.Trim().ToLowerInvariant();
+            bool shouldSwitchAudio = ConfigLoader.IsAutoLanguage(_cfg.App.Language);
+            lock (_sync)
+            {
+                if (norm != _detectedVoiceLang)
+                {
+                    _detectedVoiceLang = norm;
+                    Logger.Log("[Audio] Detected game voice language: " + norm + " (via " + source + ")");
+                }
+            }
+            if (shouldSwitchAudio)
+            {
+                _audio.SetActiveLanguage(norm, source);
+            }
+        }
+
         public void SetDetectedSubtitleLanguage(string langCode, string source)
         {
             if (string.IsNullOrWhiteSpace(langCode)) return;
@@ -372,6 +380,20 @@ namespace AC8WsoCompanion
             {
                 _inFreeFlight = ffVal;
                 touched = true;
+            }
+            string voiceLangVal;
+            if (JsonHelper.TryGetString(ev, "voice_lang", out voiceLangVal) && !string.IsNullOrWhiteSpace(voiceLangVal))
+            {
+                string normVoice = voiceLangVal.Trim().ToLowerInvariant();
+                if (normVoice != _detectedVoiceLang)
+                {
+                    _detectedVoiceLang = normVoice;
+                    Logger.Log("[Audio] Detected game voice language: " + normVoice + " (via " + source + ")");
+                }
+                if (ConfigLoader.IsAutoLanguage(_cfg.App.Language))
+                {
+                    _audio.SetActiveLanguage(normVoice, source);
+                }
             }
             string subLangVal;
             if (JsonHelper.TryGetString(ev, "subtitle_lang", out subLangVal) && !string.IsNullOrWhiteSpace(subLangVal))
@@ -568,7 +590,10 @@ namespace AC8WsoCompanion
             double scale = ResolveDucking(rule, now, out ducked);
             string clipLabel;
             int durationMs;
-            if (!_audio.TryPlayEvent(type, rule.Interrupt, scale, out clipLabel, out durationMs))
+            string playedLang;
+            bool isSample;
+            bool isSynthetic;
+            if (!_audio.TryPlayEvent(type, rule.Interrupt, scale, out clipLabel, out durationMs, out playedLang, out isSample, out isSynthetic))
             {
                 return;
             }
@@ -586,12 +611,35 @@ namespace AC8WsoCompanion
 
             string acLabel = _currentAircraft != null ? (_currentAircraft.Name + "/" + _currentAircraft.SeatRole) : "WSO";
             string duckLabel = ducked ? (", ducked " + Math.Round(scale * 100.0).ToString(CultureInfo.InvariantCulture) + "%") : "";
-            Logger.Log("[" + acLabel + "] " + type + " -> " + clipLabel + " (" + durationMs + "ms" + duckLabel + ", via " + source + ")");
+            string langTag = isSynthetic
+                ? (" [" + playedLang + "/synthetic-beep]")
+                : (isSample ? (" [" + playedLang + "/sample]") : (" [" + playedLang + "]"));
+            Logger.Log("[" + acLabel + "] " + type + " -> " + clipLabel + langTag + " (" + durationMs + "ms" + duckLabel + ", via " + source + ")");
 
             if (_overlay != null)
             {
-                SubtitlesConfig activeSubs = ResolveActiveSubtitles();
+                string activeSubLang;
+                SubtitlesConfig activeSubs = ResolveActiveSubtitles(out activeSubLang);
                 string subText = activeSubs.ResolveText(type, clipLabel);
+                if (isSample && !string.IsNullOrEmpty(activeSubLang))
+                {
+                    SubtitlesConfig sampleSubs;
+                    if (_cfg.SampleSubtitlesByLang.TryGetValue(activeSubLang, out sampleSubs))
+                    {
+                        // 本番字幕 JSON（subtitles/<lang>.json）に個別クリップ定義がない場合、サンプル字幕を優先
+                        string clipText;
+                        if (activeSubs == sampleSubs ||
+                            string.IsNullOrEmpty(clipLabel) ||
+                            !activeSubs.Clips.TryGetValue(clipLabel.Replace('\\', '/'), out clipText))
+                        {
+                            string sampleText = sampleSubs.ResolveText(type, clipLabel);
+                            if (!string.IsNullOrEmpty(sampleText))
+                            {
+                                subText = sampleText;
+                            }
+                        }
+                    }
+                }
                 if (!string.IsNullOrEmpty(subText))
                 {
                     string seatRole = _currentAircraft != null ? _currentAircraft.SeatRole : "WSO";
@@ -602,20 +650,36 @@ namespace AC8WsoCompanion
             ScheduleDrain();
         }
 
-        private SubtitlesConfig ResolveActiveSubtitles()
+        private SubtitlesConfig ResolveActiveSubtitles(out string resolvedLang)
         {
             string wanted = _cfg.App.SubtitleLanguage;
+            string effectiveVoice = ConfigLoader.IsAutoLanguage(_cfg.App.Language)
+                ? (!string.IsNullOrEmpty(_detectedVoiceLang) ? _detectedVoiceLang : _audio.ActiveLanguage)
+                : _cfg.App.Language;
             if (string.IsNullOrWhiteSpace(wanted))
             {
-                wanted = _cfg.App.Language;
+                wanted = effectiveVoice;
             }
-            else if (wanted.Trim().Equals("auto", StringComparison.OrdinalIgnoreCase))
+            else if (ConfigLoader.IsAutoLanguage(wanted))
             {
-                wanted = !string.IsNullOrEmpty(_detectedSubtitleLang) ? _detectedSubtitleLang : _cfg.App.Language;
+                wanted = !string.IsNullOrEmpty(_detectedSubtitleLang) ? _detectedSubtitleLang : effectiveVoice;
             }
+            resolvedLang = string.IsNullOrWhiteSpace(wanted) ? "ja" : wanted.Trim();
             SubtitlesConfig found;
-            if (!string.IsNullOrEmpty(wanted) && _cfg.SubtitlesByLang.TryGetValue(wanted.Trim(), out found))
+            if (ConfigLoader.TryGetSubtitlesForLang(_cfg, resolvedLang, out found))
             {
+                return found;
+            }
+            // 未翻訳の多言語字幕は英語（subtitles/en.json -> subtitles/sample/en.json）へフォールバック
+            if (!resolvedLang.Equals("en", StringComparison.OrdinalIgnoreCase) &&
+                ConfigLoader.TryGetSubtitlesForLang(_cfg, "en", out found))
+            {
+                resolvedLang = "en";
+                return found;
+            }
+            if (ConfigLoader.TryGetSubtitlesForLang(_cfg, "ja", out found))
+            {
+                resolvedLang = "ja";
                 return found;
             }
             return _cfg.Subtitles;

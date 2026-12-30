@@ -86,7 +86,7 @@ return {
             "bSubtitleVisible",
             "bHasActiveDialogue",
         },
-        -- 除外判定用（プロローグ / エンディングデモ・カットシーン / ミッション14 等）
+        -- 除外判定用（プロローグ / エンディング・エンドロール / カットシーン / ミッション14 等）
         mission_id = {
             "MissionID",
             "MissionId",

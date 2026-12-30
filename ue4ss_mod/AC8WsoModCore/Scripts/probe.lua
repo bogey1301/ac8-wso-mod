@@ -365,6 +365,112 @@ local function run_probe_dump()
             end
             -- ③ SubtitleLanguage の Enum 定義一覧と KismetInternationalizationLibrary の現在言語を確認
             writer:write("  [Language Enum & Culture Probes]\n")
+            local function dump_enum_entries(en, label)
+                if not is_valid(en) then
+                    writer:write("    Enum " .. tostring(label) .. " = (invalid)\n")
+                    return
+                end
+                writer:write("    Enum " .. tostring(label) .. " = " .. tostring(get_full_name(en)) .. "\n")
+                local found_any = false
+
+                -- 方法1: RE-UE4SS の ForEachName(function(Name, Value) ... end)
+                local ok_fe, err_fe = pcall(function()
+                    local count_fe = 0
+                    en:ForEachName(function(fname, val)
+                        count_fe = count_fe + 1
+                        found_any = true
+                        local nm = tostring(fname)
+                        pcall(function() nm = fname:ToString() end)
+                        writer:write(string.format("      [ForEachName #%d] val=%s name=%s\n", count_fe, tostring(val), nm))
+                    end)
+                    writer:write(string.format("      (ForEachName count=%d)\n", count_fe))
+                end)
+                if not ok_fe then
+                    writer:write("      ForEachName ERR: " .. tostring(err_fe) .. "\n")
+                end
+
+                -- 方法2: NumEnums + GetNameByIndex / GetValueByIndex
+                if not found_any then
+                    local ok_ne, err_ne = pcall(function()
+                        local cnt = en:NumEnums()
+                        writer:write("      NumEnums() = " .. tostring(cnt) .. "\n")
+                        if type(cnt) == "number" and cnt > 0 then
+                            for idx = 0, math.min(cnt - 1, 40) do
+                                local nm = "?"
+                                local vl = "?"
+                                local ok_nm, r_nm = pcall(function() return en:GetNameByIndex(idx) end)
+                                if ok_nm and r_nm ~= nil then
+                                    nm = tostring(r_nm)
+                                    pcall(function() nm = r_nm:ToString() end)
+                                end
+                                local ok_vl, r_vl = pcall(function() return en:GetValueByIndex(idx) end)
+                                if ok_vl and r_vl ~= nil then vl = tostring(r_vl) end
+                                writer:write(string.format("      [Idx %d] val=%s name=%s\n", idx, vl, nm))
+                                found_any = true
+                            end
+                        end
+                    end)
+                    if not ok_ne then
+                        writer:write("      NumEnums/ByIndex ERR: " .. tostring(err_ne) .. "\n")
+                    end
+                end
+
+                -- 方法3: GetNameStringByIndex / GetNameByValue / GetEnumName (0..30)
+                if not found_any then
+                    for _, fn_name in ipairs({ "GetNameStringByIndex", "GetNameByIndex", "GetNameByValue", "GetNameStringByValue", "GetEnumName" }) do
+                        local ok_try, first_err = pcall(function()
+                            local any_hit = false
+                            for idx = 0, 30 do
+                                local ok_c, r = pcall(function() return en[fn_name](en, idx) end)
+                                if not ok_c then
+                                    if idx == 0 then error(r) end
+                                    break
+                                end
+                                local s = nil
+                                if r ~= nil then
+                                    local ok_ts, ts = pcall(function() return r:ToString() end)
+                                    s = ok_ts and tostring(ts) or tostring(r)
+                                end
+                                if s and s ~= "" and s ~= "None" then
+                                    writer:write(string.format("      [%s(%d)] %s\n", fn_name, idx, s))
+                                    any_hit = true
+                                    found_any = true
+                                end
+                            end
+                            return any_hit
+                        end)
+                        if not ok_try then
+                            writer:write(string.format("      %s ERR: %s\n", fn_name, tostring(first_err)))
+                        elseif found_any then
+                            break
+                        end
+                    end
+                end
+
+                -- 方法4: GetEnumNameString(idx) や UEnum::Names プロパティ直接参照
+                if not found_any then
+                    local ok_nm_prop, names_arr = pcall(function() return en.Names end)
+                    writer:write("      en.Names ok=" .. tostring(ok_nm_prop) .. " val=" .. tostring(names_arr) .. "\n")
+                    if ok_nm_prop and names_arr ~= nil then
+                        pcall(function()
+                            names_arr:ForEach(function(k, v)
+                                writer:write(string.format("      [Names %s] %s\n", tostring(k), tostring(v)))
+                                found_any = true
+                            end)
+                        end)
+                    end
+                end
+
+                -- もし全部失敗したとき用に、既知のクラス/メタテーブル情報を出力
+                if not found_any then
+                    writer:write("      (no enum entries retrieved; type=" .. tostring(type(en)) .. ")\n")
+                    pcall(function()
+                        writer:write("      en:type()=" .. tostring(en:type()) .. "\n")
+                    end)
+                end
+            end
+
+            local dumped_elanguages = false
             if ok_cls and is_valid(us_cls) then
                 pcall(function()
                     us_cls:ForEachProperty(function(prop)
@@ -376,18 +482,11 @@ local function run_probe_dump()
                                 ps:ForEachProperty(function(sp)
                                     local fn = ""
                                     pcall(function() fn = sp:GetFName():ToString() end)
-                                    if fn == "SubtitleLanguage" or fn == "VoiceLanguage" or fn == "UILanguage" then
+                                    if fn == "SubtitleLanguage" then
                                         local ok_e, en = pcall(function() return sp:GetEnum() end)
                                         if ok_e and is_valid(en) then
-                                            writer:write("    Enum " .. fn .. " = " .. tostring(get_full_name(en)) .. "\n")
-                                            pcall(function()
-                                                local cnt = en:NumEnums()
-                                                for idx = 0, math.min(cnt - 1, 30) do
-                                                    local ok_nm, nm = pcall(function() return en:GetNameByIndex(idx):ToString() end)
-                                                    local ok_vl, vl = pcall(function() return en:GetValueByIndex(idx) end)
-                                                    writer:write(string.format("      [%d] val=%s name=%s\n", idx, tostring(ok_vl and vl or "?"), tostring(ok_nm and nm or "?")))
-                                                end
-                                            end)
+                                            dump_enum_entries(en, fn)
+                                            dumped_elanguages = true
                                         end
                                     end
                                 end)
@@ -395,6 +494,12 @@ local function run_probe_dump()
                         end
                     end)
                 end)
+            end
+            if not dumped_elanguages then
+                local ok_s, s_en = pcall(StaticFindObject, "/Script/Live.ELanguages")
+                if ok_s and is_valid(s_en) then
+                    dump_enum_entries(s_en, "StaticFindObject(/Script/Live.ELanguages)")
+                end
             end
             pcall(function()
                 local kil = StaticFindObject("/Script/Engine.Default__KismetInternationalizationLibrary")

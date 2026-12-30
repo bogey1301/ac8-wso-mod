@@ -1,20 +1,10 @@
 // エントリポイント（Mutex 二重起動防止・自動終了監視・言語追従監視）
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Drawing;
-using System.Drawing.Drawing2D;
-using System.Drawing.Text;
 using System.Globalization;
 using System.IO;
-using System.Net;
-using System.Net.Sockets;
-using System.Runtime.InteropServices;
-using System.Text;
-using System.Text.RegularExpressions;
 using System.Threading;
-using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Timer = System.Threading.Timer;
 
@@ -103,8 +93,10 @@ namespace AC8WsoCompanion
                         // ハンドルを先に作成して別スレッドからの BeginInvoke を有効化
                         IntPtr _ = overlay.Handle;
                         Logger.Log("Subtitle overlay: ON (topRatio=" + cfg.App.OverlayTopRatio.ToString(CultureInfo.InvariantCulture) +
+                                   ", voiceLang=" + cfg.App.Language +
                                    ", subtitleLang=" + cfg.App.SubtitleLanguage +
-                                   ", loaded=" + string.Join(",", new List<string>(cfg.SubtitlesByLang.Keys).ToArray()) + ")");
+                                   ", loaded=" + string.Join(",", new List<string>(cfg.SubtitlesByLang.Keys).ToArray()) +
+                                   ", sampleLoaded=" + string.Join(",", new List<string>(cfg.SampleSubtitlesByLang.Keys).ToArray()) + ")");
                     }
                     else
                     {
@@ -115,19 +107,42 @@ namespace AC8WsoCompanion
                     using (WsoEngine engine = new WsoEngine(cfg, audio, overlay))
                     using (TelemetryReceiver receiver = new TelemetryReceiver(cfg.App, engine.HandleEvent, !fromStart))
                     {
-                        string systemSavePath = ConfigLoader.GetDefaultSystemSavePath();
+                        string systemSavePath = SaveLanguageReader.GetDefaultSystemSavePath();
                         DateTime lastSaveWriteUtc = DateTime.MinValue;
-                        if (cfg.App.SubtitleLanguage != null && cfg.App.SubtitleLanguage.Trim().Equals("auto", StringComparison.OrdinalIgnoreCase))
+                        bool autoVoiceLang = ConfigLoader.IsAutoLanguage(cfg.App.Language);
+                        bool autoSubtitleLang = ConfigLoader.IsAutoLanguage(cfg.App.SubtitleLanguage);
+
+                        audio.LoadAll();
+
+                        if (autoVoiceLang || autoSubtitleLang)
                         {
-                            string initLang;
-                            string initRaw;
-                            if (ConfigLoader.TryReadGameSubtitleLanguage(systemSavePath, ref lastSaveWriteUtc, out initLang, out initRaw))
+                            string initVoiceLang;
+                            string initVoiceRaw;
+                            string initSubLang;
+                            string initSubRaw;
+                            if (SaveLanguageReader.TryReadGameLanguages(
+                                systemSavePath,
+                                ref lastSaveWriteUtc,
+                                out initVoiceLang,
+                                out initVoiceRaw,
+                                out initSubLang,
+                                out initSubRaw))
                             {
-                                engine.SetDetectedSubtitleLanguage(initLang, "System.sav " + initRaw);
+                                if (autoVoiceLang && !string.IsNullOrEmpty(initVoiceLang))
+                                {
+                                    engine.SetDetectedVoiceLanguage(initVoiceLang, "System.sav VoiceLanguage=" + initVoiceRaw);
+                                }
+                                else if (autoVoiceLang)
+                                {
+                                    Logger.Log("[Audio] VoiceLanguage not found in System.sav; using default 'ja'");
+                                }
+                                if (autoSubtitleLang && !string.IsNullOrEmpty(initSubLang))
+                                {
+                                    engine.SetDetectedSubtitleLanguage(initSubLang, "System.sav SubtitleLanguage=" + initSubRaw);
+                                }
                             }
                         }
 
-                        audio.LoadAll();
                         receiver.Start();
 
                         ManualResetEvent exitEvent = new ManualResetEvent(false);
@@ -167,25 +182,45 @@ namespace AC8WsoCompanion
                             Logger.Log("Flare input monitor: gamepad L3+R3 (" + padInterval + "ms interval)");
                         }
 
-                        // ゲーム本体 (AceCombat8.exe) の終了を監視して自動終了
+                        // ゲーム本体 (AceCombat8.exe) の終了監視および System.sav 言語設定変更への追従監視
                         bool gameSeen = false;
                         DateTime startedAt = DateTime.UtcNow;
                         Timer gameWatchTimer = null;
-                        if (!noAutoExit)
+                        if (!noAutoExit || autoVoiceLang || autoSubtitleLang)
                         {
                             gameWatchTimer = new Timer(delegate
                             {
                                 try
                                 {
-                                    // subtitleLanguage="auto" の場合はゲーム設定変更 (System.sav 更新) にも追従
-                                    if (cfg.App.SubtitleLanguage != null && cfg.App.SubtitleLanguage.Trim().Equals("auto", StringComparison.OrdinalIgnoreCase))
+                                    // language="auto" / subtitleLanguage="auto" の場合はゲーム設定変更 (System.sav 更新) に追従
+                                    if (autoVoiceLang || autoSubtitleLang)
                                     {
-                                        string nextLang;
-                                        string nextRaw;
-                                        if (ConfigLoader.TryReadGameSubtitleLanguage(systemSavePath, ref lastSaveWriteUtc, out nextLang, out nextRaw))
+                                        string nextVoiceLang;
+                                        string nextVoiceRaw;
+                                        string nextSubLang;
+                                        string nextSubRaw;
+                                        if (SaveLanguageReader.TryReadGameLanguages(
+                                            systemSavePath,
+                                            ref lastSaveWriteUtc,
+                                            out nextVoiceLang,
+                                            out nextVoiceRaw,
+                                            out nextSubLang,
+                                            out nextSubRaw))
                                         {
-                                            engine.SetDetectedSubtitleLanguage(nextLang, "System.sav " + nextRaw);
+                                            if (autoVoiceLang && !string.IsNullOrEmpty(nextVoiceLang))
+                                            {
+                                                engine.SetDetectedVoiceLanguage(nextVoiceLang, "System.sav VoiceLanguage=" + nextVoiceRaw);
+                                            }
+                                            if (autoSubtitleLang && !string.IsNullOrEmpty(nextSubLang))
+                                            {
+                                                engine.SetDetectedSubtitleLanguage(nextSubLang, "System.sav SubtitleLanguage=" + nextSubRaw);
+                                            }
                                         }
+                                    }
+
+                                    if (noAutoExit)
+                                    {
+                                        return;
                                     }
 
                                     bool running = Process.GetProcessesByName("AceCombat8").Length > 0;

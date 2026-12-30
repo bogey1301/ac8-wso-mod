@@ -1,0 +1,3 @@
+-- AC8 WSO Mod Companion (playback & overlay app) - required by AC8WsoModCore
+-- Minimal stub so ACE8 Mod Launcher can register and manage Companion binaries separately.
+-- Actual startup is handled by AC8WsoModCore/Scripts/main.lua.

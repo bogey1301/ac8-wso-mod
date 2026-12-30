@@ -1,172 +1,14 @@
-// JSON ヘルパー・ロガー・設定読込（System.sav 自動言語検出を含む）
+// 設定・字幕 JSON 読込および機体／除外コンテキスト判定
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.Diagnostics;
-using System.Drawing;
-using System.Drawing.Drawing2D;
-using System.Drawing.Text;
-using System.Globalization;
 using System.IO;
-using System.Net;
-using System.Net.Sockets;
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
-using System.Threading;
 using System.Web.Script.Serialization;
-using System.Windows.Forms;
-using Timer = System.Threading.Timer;
 
 namespace AC8WsoCompanion
 {
-    internal static class JsonHelper
-    {
-        public static IDictionary<string, object> AsDict(object obj)
-        {
-            return obj as IDictionary<string, object>;
-        }
-
-        public static string GetString(IDictionary<string, object> d, string key, string fallback)
-        {
-            object v;
-            if (d == null || !d.TryGetValue(key, out v) || v == null) return fallback;
-            return Convert.ToString(v, CultureInfo.InvariantCulture);
-        }
-
-        public static bool GetBool(IDictionary<string, object> d, string key, bool fallback)
-        {
-            object v;
-            if (d == null || !d.TryGetValue(key, out v) || v == null) return fallback;
-            if (v is bool) return (bool)v;
-            bool parsed;
-            if (bool.TryParse(Convert.ToString(v, CultureInfo.InvariantCulture), out parsed)) return parsed;
-            return fallback;
-        }
-
-        public static bool TryGetBool(IDictionary<string, object> d, string key, out bool value)
-        {
-            value = false;
-            object v;
-            if (d == null || !d.TryGetValue(key, out v) || v == null) return false;
-            if (v is bool)
-            {
-                value = (bool)v;
-                return true;
-            }
-            return false;
-        }
-
-        public static bool TryGetString(IDictionary<string, object> d, string key, out string value)
-        {
-            value = null;
-            object v;
-            if (d == null || !d.TryGetValue(key, out v) || v == null) return false;
-            string s = v as string;
-            if (s != null)
-            {
-                value = s;
-                return true;
-            }
-            return false;
-        }
-
-        public static bool TryGetDouble(IDictionary<string, object> d, string key, out double value)
-        {
-            value = 0;
-            object v;
-            if (d == null || !d.TryGetValue(key, out v) || v == null) return false;
-            if (v is bool) return false;
-            try
-            {
-                value = Convert.ToDouble(v, CultureInfo.InvariantCulture);
-                if (double.IsNaN(value) || double.IsInfinity(value)) return false;
-                return true;
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
-        public static double GetDouble(IDictionary<string, object> d, string key, double fallback)
-        {
-            double v;
-            return TryGetDouble(d, key, out v) ? v : fallback;
-        }
-
-        public static int GetInt(IDictionary<string, object> d, string key, int fallback)
-        {
-            double v;
-            return TryGetDouble(d, key, out v) ? (int)Math.Round(v) : fallback;
-        }
-    }
-
-    internal static class Logger
-    {
-        private static readonly object Sync = new object();
-        private static StreamWriter _writer;
-        private static bool _toConsole;
-
-        public static void Init(string logPath, bool toConsole)
-        {
-            lock (Sync)
-            {
-                _toConsole = toConsole;
-                try
-                {
-                    string dir = Path.GetDirectoryName(logPath);
-                    if (!string.IsNullOrEmpty(dir))
-                    {
-                        Directory.CreateDirectory(dir);
-                    }
-                    // 前回ログが大きすぎる場合はローテーション
-                    if (File.Exists(logPath) && new FileInfo(logPath).Length > 2 * 1024 * 1024)
-                    {
-                        string bak = logPath + ".old";
-                        if (File.Exists(bak)) File.Delete(bak);
-                        File.Move(logPath, bak);
-                    }
-                    FileStream fs = new FileStream(logPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
-                    _writer = new StreamWriter(fs, new UTF8Encoding(false));
-                    _writer.AutoFlush = true;
-                }
-                catch
-                {
-                    _writer = null;
-                }
-            }
-        }
-
-        public static void Log(string msg)
-        {
-            string line = string.Format(CultureInfo.InvariantCulture, "[{0:HH:mm:ss}] {1}", DateTime.Now, msg);
-            lock (Sync)
-            {
-                if (_toConsole)
-                {
-                    try { Console.WriteLine(line); } catch { }
-                }
-                if (_writer != null)
-                {
-                    try { _writer.WriteLine(line); } catch { }
-                }
-            }
-        }
-
-        public static void Close()
-        {
-            lock (Sync)
-            {
-                if (_writer != null)
-                {
-                    try { _writer.Dispose(); } catch { }
-                    _writer = null;
-                }
-            }
-        }
-    }
-
     internal static class ConfigLoader
     {
         public static FullConfig Load(string baseDir)
@@ -332,30 +174,45 @@ namespace AC8WsoCompanion
                 }
             }
 
-            // subtitles.json（audio/<lang>/subtitles.json を全言語ロードして字幕のみ独立切替可能にする）
-            string audioRootDir = Path.Combine(baseDir, "audio");
-            if (Directory.Exists(audioRootDir))
+            // subtitles/<lang>.json と subtitles/sample/<lang>.json を全言語ロード（音声の ja/en とは独立）
+            string subtitlesRootDir = Path.Combine(baseDir, "subtitles");
+            if (Directory.Exists(subtitlesRootDir))
             {
-                string[] langDirs = Directory.GetDirectories(audioRootDir);
-                for (int i = 0; i < langDirs.Length; i++)
+                string[] subFiles = Directory.GetFiles(subtitlesRootDir, "*.json");
+                for (int i = 0; i < subFiles.Length; i++)
                 {
-                    string langName = Path.GetFileName(langDirs[i]);
-                    string subPath = Path.Combine(langDirs[i], "subtitles.json");
-                    if (!File.Exists(subPath)) continue;
-                    SubtitlesConfig sc = LoadSubtitlesFile(js, subPath, langName);
+                    string langName = Path.GetFileNameWithoutExtension(subFiles[i]);
+                    if (string.IsNullOrWhiteSpace(langName)) continue;
+                    SubtitlesConfig sc = LoadSubtitlesFile(js, subFiles[i], langName);
                     if (sc != null)
                     {
                         cfg.SubtitlesByLang[langName] = sc;
                     }
                 }
+
+                string sampleSubDir = Path.Combine(subtitlesRootDir, "sample");
+                if (Directory.Exists(sampleSubDir))
+                {
+                    string[] sampleFiles = Directory.GetFiles(sampleSubDir, "*.json");
+                    for (int i = 0; i < sampleFiles.Length; i++)
+                    {
+                        string langName = Path.GetFileNameWithoutExtension(sampleFiles[i]);
+                        if (string.IsNullOrWhiteSpace(langName)) continue;
+                        SubtitlesConfig ssc = LoadSubtitlesFile(js, sampleFiles[i], langName + "/sample");
+                        if (ssc != null)
+                        {
+                            cfg.SampleSubtitlesByLang[langName] = ssc;
+                        }
+                    }
+                }
             }
-            string activeSubLang = NormalizeSubtitleLang(cfg.App.SubtitleLanguage, cfg.App.Language);
+            string activeAudioLang = NormalizeLanguageSetting(cfg.App.Language, "ja");
+            string activeSubLang = NormalizeSubtitleLang(cfg.App.SubtitleLanguage, activeAudioLang);
             SubtitlesConfig preferredSub;
-            if (cfg.SubtitlesByLang.TryGetValue(activeSubLang, out preferredSub))
-            {
-                cfg.Subtitles = preferredSub;
-            }
-            else if (cfg.SubtitlesByLang.TryGetValue(cfg.App.Language, out preferredSub))
+            if (TryGetSubtitlesForLang(cfg, activeSubLang, out preferredSub) ||
+                TryGetSubtitlesForLang(cfg, "en", out preferredSub) ||
+                TryGetSubtitlesForLang(cfg, activeAudioLang, out preferredSub) ||
+                TryGetSubtitlesForLang(cfg, "ja", out preferredSub))
             {
                 cfg.Subtitles = preferredSub;
             }
@@ -363,12 +220,33 @@ namespace AC8WsoCompanion
             return cfg;
         }
 
-        public static string NormalizeSubtitleLang(string configured, string fallbackLang)
+        public static bool IsAutoLanguage(string configured)
+        {
+            return !string.IsNullOrWhiteSpace(configured) &&
+                   configured.Trim().Equals("auto", StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static string NormalizeLanguageSetting(string configured, string fallbackLang)
         {
             if (string.IsNullOrWhiteSpace(configured)) return fallbackLang;
             string s = configured.Trim().ToLowerInvariant();
             if (s == "auto") return fallbackLang;
             return s;
+        }
+
+        public static string NormalizeSubtitleLang(string configured, string fallbackLang)
+        {
+            return NormalizeLanguageSetting(configured, fallbackLang);
+        }
+
+        public static bool TryGetSubtitlesForLang(FullConfig cfg, string langCode, out SubtitlesConfig result)
+        {
+            result = null;
+            if (cfg == null || string.IsNullOrWhiteSpace(langCode)) return false;
+            string key = langCode.Trim();
+            if (cfg.SubtitlesByLang.TryGetValue(key, out result)) return true;
+            if (cfg.SampleSubtitlesByLang.TryGetValue(key, out result)) return true;
+            return false;
         }
 
         private static SubtitlesConfig LoadSubtitlesFile(JavaScriptSerializer js, string subPath, string langName)
@@ -447,86 +325,6 @@ namespace AC8WsoCompanion
             }
         }
 
-        // System.sav（UE GVAS 形式）を読み取り専用で解析し、ゲーム内字幕言語を返す
-        // 戻り値: "ja" / "en" 等（判定不能時は null）
-        public static bool TryReadGameSubtitleLanguage(
-            string savePath,
-            ref DateTime lastWriteUtc,
-            out string langCode,
-            out string rawEnumName)
-        {
-            langCode = null;
-            rawEnumName = null;
-            if (string.IsNullOrEmpty(savePath) || !File.Exists(savePath))
-            {
-                return false;
-            }
-            DateTime writeUtc;
-            try
-            {
-                writeUtc = File.GetLastWriteTimeUtc(savePath);
-            }
-            catch
-            {
-                return false;
-            }
-            if (writeUtc == lastWriteUtc && lastWriteUtc != DateTime.MinValue)
-            {
-                return false;
-            }
-            try
-            {
-                byte[] data;
-                using (FileStream fs = new FileStream(savePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-                {
-                    int len = (int)Math.Min(fs.Length, 256 * 1024);
-                    data = new byte[len];
-                    int readTotal = 0;
-                    while (readTotal < len)
-                    {
-                        int n = fs.Read(data, readTotal, len - readTotal);
-                        if (n <= 0) break;
-                        readTotal += n;
-                    }
-                    if (readTotal != len)
-                    {
-                        Array.Resize(ref data, readTotal);
-                    }
-                }
-                lastWriteUtc = writeUtc;
-                string txt = Encoding.ASCII.GetString(data);
-                int idx = txt.IndexOf("SubtitleLanguage", StringComparison.Ordinal);
-                if (idx < 0) return false;
-                int searchLen = Math.Min(220, txt.Length - idx);
-                string slice = txt.Substring(idx, searchLen);
-                Match m = Regex.Match(slice, @"ELanguages::([A-Za-z0-9_]+)");
-                if (!m.Success) return false;
-                rawEnumName = "ELanguages::" + m.Groups[1].Value;
-                string name = m.Groups[1].Value.ToLowerInvariant();
-                if (name.Contains("japanese"))
-                {
-                    langCode = "ja";
-                }
-                else
-                {
-                    // English および他の非日本語言語は英語字幕へマップ
-                    langCode = "en";
-                }
-                return true;
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
-        public static string GetDefaultSystemSavePath()
-        {
-            string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            if (string.IsNullOrEmpty(localAppData)) return "";
-            return Path.Combine(localAppData, "BANDAI NAMCO Entertainment", "ACE COMBAT 8", "Saved", "SaveGames", "System.sav");
-        }
-
         public static AircraftEntry MatchTwoSeater(string rawName, List<AircraftEntry> entries)
         {
             if (string.IsNullOrEmpty(rawName)) return null;
@@ -559,7 +357,7 @@ namespace AC8WsoCompanion
             {
                 MatchRule r = new MatchRule();
                 r.Id = "cutscene";
-                r.Name = "cutscene / demo";
+                r.Name = "cutscene";
                 return r;
             }
             if (ex.ExcludeWhenPlayerIsWso && playerIsWso)

@@ -1,6 +1,7 @@
 # ビルド・パッケージ出力
 /bin/
 /dist/
+/native/Companion/BuildInfo.cs
 
 # 実行時ログ・IPC・参照音声（容量大・ローカル環境用）
 /runtime/
