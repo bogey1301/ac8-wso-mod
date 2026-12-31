@@ -1,8 +1,8 @@
-# AC8 WSO Companion (`ac8-wso`)
+# AC8 WSO Radio Companion (`ac8-wso`)
 
 [日本語 README](README.md)
 
-A **WSO (Weapon Systems Officer) voice & subtitle overlay mod** for **ACE COMBAT 8: WINGS OF THEVE** (single-player / offline only).
+A **WSO (Weapon Systems Officer) radio voice & subtitle overlay mod** for **ACE COMBAT 8: WINGS OF THEVE** (single-player / offline only; audio/UI only — no gameplay, flight, flare, or weapon automation).
 
 - **No Node.js required — 2-ZIP distribution**: Register both the binary-only `Companion` ZIP and the Lua/config/audio/subtitle `Core` ZIP in **ACE8 Mod Launcher**. `AC8WsoCompanion.exe` launches silently with the game (no console flash) and exits automatically when the game closes.
 - **Two-seater aircraft only**: `F-14A` / `F-14D` / `F-15E` / `F/A-18F` / `F-4E` / `MiG-31B` / `A-6E` / `Su-34` / `Su-30SM -MHY-` / `EA-6B` / `EA-18G`

@@ -386,9 +386,6 @@ local cached_max_flare = nil
 local cached_flare_reload_time = nil
 local cached_flare_slots = nil
 local cached_max_hp = nil
-local last_fired_target = nil
-local last_fired_target_addr = nil
-local last_fired_target_alive = nil
 local last_msg_destroyed = false
 local last_msg_pull_up = false
 local last_msg_intro_ready = false
@@ -397,6 +394,10 @@ local last_gs_search_ms = -10000
 local last_non_ingame_poll_ms = 0
 local cached_free_flight = nil
 local cached_mission_config_full = ""
+local saw_pc_lost = false
+local saw_pawn_lost = false
+local pending_restart_intro = false
+local pending_restart_reason = ""
 
 local function is_ingame_map(map_name)
     if type(map_name) ~= "string" or map_name == "" then return false end
@@ -438,9 +439,6 @@ local function clear_runtime_caches()
     cached_flare_reload_time = nil
     cached_flare_slots = nil
     cached_max_hp = nil
-    last_fired_target = nil
-    last_fired_target_addr = nil
-    last_fired_target_alive = nil
     last_msg_destroyed = false
     last_msg_pull_up = false
     last_msg_intro_ready = false
@@ -513,9 +511,10 @@ local function get_world_map_name(pc, pawn)
     -- 同じ UWorld なら重い GetFullName() を呼ばない
     local w_addr = get_obj_addr(world)
     if w_addr and w_addr == cached_world_addr and cached_map_name ~= "" then
-        return cached_map_name
+        return cached_map_name, false
     end
 
+    local world_changed = (cached_world_addr ~= nil and w_addr ~= nil and w_addr ~= cached_world_addr)
     local full = get_full_name(world)
     if not full or full == "" then
         local ok, fname = pcall(function() return world:GetFName():ToString() end)
@@ -527,9 +526,9 @@ local function get_world_map_name(pc, pawn)
         cached_world = world
         cached_world_addr = w_addr
         cached_map_name = full
-        return full
+        return full, world_changed
     end
-    return nil
+    return nil, world_changed
 end
 
 -- フィールド動的バインディングキャッシュ（Pawnクラスごとに保持）
@@ -826,9 +825,6 @@ local function reset_field_cache()
     cached_flare_reload_time = nil
     cached_flare_slots = nil
     cached_max_hp = nil
-    last_fired_target = nil
-    last_fired_target_addr = nil
-    last_fired_target_alive = nil
     last_msg_destroyed = false
     last_msg_pull_up = false
     last_msg_intro_ready = false
@@ -919,6 +915,37 @@ local function register_configured_hooks()
     end
 end
 
+local function reset_mission_state()
+    last_aircraft_class = nil
+    cached_pawn = nil
+    cached_pawn_addr = nil
+    cached_pawn_cls = ""
+    cached_pawn_full = ""
+    reset_field_cache()
+    last_gs_search_ms = -10000
+    state.last_hp = nil
+    state.last_flare = nil
+    state.last_any_flare_btn = false
+    state.last_kills = nil
+    state.low_altitude = false
+    state.low_altitude_armed = false
+    state.low_ammo = false
+    state.low_ammo_by_slot = {}
+    state.flare_low = false
+    state.flare_empty = false
+    state.flare_check_at_ms = nil
+    state.flare_count_at_press = nil
+    state.dialogue_playing = false
+    state.special_sequence = false
+    state.sequence_reason = ""
+    state.free_flight = false
+    state.free_flight_source_active = false
+    state.mission_config = ""
+    state.psm_suppress_until_ms = 0
+    cached_free_flight = nil
+    cached_mission_config_full = ""
+end
+
 -- メインのテレメトリ更新処理
 local function tick_telemetry()
     local now_ms = math.floor(os.clock() * 1000)
@@ -933,6 +960,9 @@ local function tick_telemetry()
 
     local pc = get_player_controller(now_ms)
     if not is_valid(pc) then
+        if last_aircraft_class ~= nil or is_ingame_map(state.map_name) then
+            saw_pc_lost = true
+        end
         cached_pc = nil
         cached_pc_addr = nil
         clear_runtime_caches()
@@ -946,36 +976,49 @@ local function tick_telemetry()
 
     -- マップ名を最優先で確認し、戦闘マップ (/Game/Maps/Ingame/) 以外・除外マップでは
     -- Pawn / HUD / GameState へのアクセスを一切行わない（ハンガー高速切替時のクラッシュ防止＆軽量化）
-    local map_name = get_world_map_name(pc, nil) or ""
+    local raw_map_name, world_changed = get_world_map_name(pc, nil)
+    local map_name = raw_map_name or ""
     if map_name ~= "" and map_name ~= state.map_name then
         state.map_name = map_name
-        last_aircraft_class = nil
-        cached_pawn = nil
-        cached_pawn_addr = nil
-        cached_pawn_cls = ""
-        cached_pawn_full = ""
-        reset_field_cache()
-        state.last_hp = nil
-        state.last_kills = nil
-        state.dialogue_playing = false
-        state.special_sequence = false
-        state.sequence_reason = ""
-        state.free_flight = false
-        state.free_flight_source_active = false
-        state.mission_config = ""
-        cached_free_flight = nil
-        cached_mission_config_full = ""
+        reset_mission_state()
+        saw_pc_lost = false
+        saw_pawn_lost = false
+        pending_restart_intro = false
+        pending_restart_reason = ""
         emit_event("context_changed", {
             map = state.map_name,
             aircraft = "",
             free_flight = false,
         })
+    elseif is_ingame_map(state.map_name) and not is_excluded_ingame_map(state.map_name)
+        and (world_changed or saw_pc_lost) then
+        -- 同一戦闘マップでの MISSION RESTART（UWorld 再生成 / PlayerController 一時喪失からの復帰）
+        local reason = world_changed and "world_reloaded" or "pc_recovered"
+        if last_aircraft_class ~= nil then
+            pending_restart_intro = true
+            pending_restart_reason = reason
+        end
+        reset_mission_state()
+        saw_pc_lost = false
+        saw_pawn_lost = false
+        emit_event("context_changed", {
+            map = state.map_name,
+            aircraft = "",
+            free_flight = false,
+            mission_restart = true,
+            restart_reason = reason,
+        })
+        log("ミッションリスタート検知: " .. reason)
     end
 
     if not is_ingame_map(state.map_name) or is_excluded_ingame_map(state.map_name) then
         cached_game_state = nil
         cached_free_flight = nil
         cached_mission_config_full = ""
+        saw_pc_lost = false
+        saw_pawn_lost = false
+        pending_restart_intro = false
+        pending_restart_reason = ""
         if now_ms - state.last_heartbeat_ms >= config.heartbeat_interval_ms then
             state.last_heartbeat_ms = now_ms
             local hb = { in_flight = false, aircraft = "" }
@@ -989,6 +1032,9 @@ local function tick_telemetry()
 
     local pawn = get_player_pawn(pc)
     if not is_valid(pawn) then
+        if last_aircraft_class ~= nil then
+            saw_pawn_lost = true
+        end
         cached_pawn = nil
         cached_pawn_addr = nil
         cached_pawn_cls = ""
@@ -1001,8 +1047,10 @@ local function tick_telemetry()
     end
 
     -- 同じ Pawn インスタンスなら GetClass / GetFName / GetFullName を毎 tick 呼ばない
+    local prev_pawn_addr = cached_pawn_addr
     local p_addr = get_obj_addr(pawn)
     local cls_name, full_name
+    local pawn_changed = false
     if p_addr and p_addr == cached_pawn_addr and cached_pawn_cls ~= "" then
         cls_name = cached_pawn_cls
         full_name = cached_pawn_full
@@ -1021,6 +1069,7 @@ local function tick_telemetry()
         cached_pawn_addr = p_addr
         cached_pawn_cls = cls_name
         cached_pawn_full = full_name
+        pawn_changed = (prev_pawn_addr ~= nil and p_addr ~= nil and p_addr ~= prev_pawn_addr)
     end
 
     local is_player_plane = is_player_plane_class(cls_name)
@@ -1036,6 +1085,27 @@ local function tick_telemetry()
             })
         end
         return
+    end
+
+    -- 同一戦闘マップでの MISSION RESTART（Pawn 破棄・再生成 / Pawn アドレス差し替え）
+    if last_aircraft_class ~= nil and (saw_pawn_lost or pawn_changed) then
+        local reason = saw_pawn_lost and "pawn_recovered" or "pawn_replaced"
+        pending_restart_intro = true
+        pending_restart_reason = reason
+        reset_mission_state()
+        cached_pawn = pawn
+        cached_pawn_addr = p_addr
+        cached_pawn_cls = cls_name
+        cached_pawn_full = full_name
+        saw_pawn_lost = false
+        emit_event("context_changed", {
+            map = state.map_name,
+            aircraft = cls_name,
+            free_flight = false,
+            mission_restart = true,
+            restart_reason = reason,
+        })
+        log("ミッションリスタート検知: " .. reason)
     end
 
     -- HUD / GameState をキャッシュして毎 tick の GetHUD / FindFirstOf を回避
@@ -1279,6 +1349,12 @@ local function tick_telemetry()
         end
         if state.mission_id ~= "" then
             ac_payload.mission = state.mission_id
+        end
+        if pending_restart_intro then
+            ac_payload.restart = true
+            ac_payload.restart_reason = pending_restart_reason
+            pending_restart_intro = false
+            pending_restart_reason = ""
         end
         emit_event("aircraft_changed", ac_payload)
         log("搭乗機検出: " .. cls_name)
@@ -1709,47 +1785,8 @@ local function tick_telemetry()
     end
 
     -- 7. 敵機撃墜・地上目標破壊
-    -- （① HUDMessageWidget.MessageTexts の "DESTROYED" 出現 ② LastFiredWeaponTarget の IsAlive 遷移）
-    if active_flight then
-        local function emit_enemy_destroyed(source_name)
-            if now_ms - last_enemy_destroyed_ms < 1500 then
-                return
-            end
-            last_enemy_destroyed_ms = now_ms
-            emit_event("enemy_destroyed", {
-                aircraft = cls_name,
-                source = source_name,
-            })
-        end
-
-        local cur_tgt = nil
-        pcall(function() cur_tgt = pawn.LastFiredWeaponTarget end)
-        if is_valid(cur_tgt) then
-            local t_addr = get_obj_addr(cur_tgt)
-            if t_addr and t_addr ~= last_fired_target_addr then
-                last_fired_target = cur_tgt
-                last_fired_target_addr = t_addr
-                last_fired_target_alive = safe_call_method(cur_tgt, "IsAlive", "boolean")
-            end
-        end
-        if last_fired_target then
-            if not is_valid(last_fired_target) then
-                -- 既に破棄・解放されたターゲットは参照を即クリア
-                last_fired_target = nil
-                last_fired_target_alive = false
-            elseif last_fired_target_alive == true then
-                local alive_now = safe_call_method(last_fired_target, "IsAlive", "boolean")
-                if alive_now == false then
-                    last_fired_target = nil
-                    last_fired_target_alive = false
-                    emit_enemy_destroyed("last_fired_target")
-                end
-            end
-        end
-    else
-        last_msg_destroyed = false
-        last_msg_pull_up = false
-    end
+    -- （HUDMessageWidget.MessageTexts の "DESTROYED" / "撃破" / "撃墜" のみを正判定とする。
+    --   LastFiredWeaponTarget:IsAlive() 監視は自己破壊型ターゲット等を撃破と誤検知するため使用しない。）
 
     -- HUDMessageWidget.MessageTexts の監視:
     --   ① 通常戦闘中 (active_flight): "DESTROYED" / "撃破" / "撃墜" で enemy_destroyed を発火

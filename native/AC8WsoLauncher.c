@@ -5,87 +5,17 @@
 // 特徴:
 //   - lua_State* 引数には一切触れないため、Lua のバージョンやリンク方式を問わず安全。
 //   - 戻り値は常に 0（Lua 側へ返す値 0 個）。
-//   - 依存 DLL は kernel32.dll のみ（VC++ ランタイム・windows.h すら不要）。
+//   - 標準 CRT 静的リンク (/MT) のため VC++ 再頒布可能パッケージ不要。
 
-#include <stdint.h>
-#include <stddef.h>
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <wchar.h>
+#include <string.h>
 
-typedef int BOOL;
-typedef unsigned long DWORD;
-typedef unsigned short WORD;
-typedef unsigned char BYTE;
-typedef void* HANDLE;
-typedef void* HMODULE;
-typedef void* HINSTANCE;
-typedef void* LPVOID;
-typedef wchar_t WCHAR;
-
-#define TRUE 1
-#define FALSE 0
-#define NULL ((void*)0)
-#define DLL_PROCESS_ATTACH 1
 #define MAX_PATH_BUF 520
 #define MAX_CMD_BUF 1080
-#define INVALID_FILE_ATTRIBUTES ((DWORD)0xFFFFFFFFu)
-#define FILE_ATTRIBUTE_DIRECTORY ((DWORD)0x00000010u)
-#define STARTF_USESHOWWINDOW ((DWORD)0x00000001u)
-#define SW_HIDE 0
-#define CREATE_NEW_PROCESS_GROUP ((DWORD)0x00000200u)
-#define CREATE_NO_WINDOW ((DWORD)0x08000000u)
-
-typedef struct _STARTUPINFOW {
-    DWORD cb;
-    WCHAR* lpReserved;
-    WCHAR* lpDesktop;
-    WCHAR* lpTitle;
-    DWORD dwX;
-    DWORD dwY;
-    DWORD dwXSize;
-    DWORD dwYSize;
-    DWORD dwXCountChars;
-    DWORD dwYCountChars;
-    DWORD dwFillAttribute;
-    DWORD dwFlags;
-    WORD wShowWindow;
-    WORD cbReserved2;
-    BYTE* lpReserved2;
-    HANDLE hStdInput;
-    HANDLE hStdOutput;
-    HANDLE hStdError;
-} STARTUPINFOW;
-
-typedef struct _PROCESS_INFORMATION {
-    HANDLE hProcess;
-    HANDLE hThread;
-    DWORD dwProcessId;
-    DWORD dwThreadId;
-} PROCESS_INFORMATION;
-
-__declspec(dllimport) BOOL __stdcall DisableThreadLibraryCalls(HMODULE hLibModule);
-__declspec(dllimport) DWORD __stdcall GetModuleFileNameW(HMODULE hModule, WCHAR* lpFilename, DWORD nSize);
-__declspec(dllimport) BOOL __stdcall CreateDirectoryW(const WCHAR* lpPathName, LPVOID lpSecurityAttributes);
-__declspec(dllimport) DWORD __stdcall GetFileAttributesW(const WCHAR* lpFileName);
-__declspec(dllimport) BOOL __stdcall CreateProcessW(
-    const WCHAR* lpApplicationName,
-    WCHAR* lpCommandLine,
-    LPVOID lpProcessAttributes,
-    LPVOID lpThreadAttributes,
-    BOOL bInheritHandles,
-    DWORD dwCreationFlags,
-    LPVOID lpEnvironment,
-    const WCHAR* lpCurrentDirectory,
-    STARTUPINFOW* lpStartupInfo,
-    PROCESS_INFORMATION* lpProcessInformation);
-__declspec(dllimport) BOOL __stdcall CloseHandle(HANDLE hObject);
 
 static HMODULE g_module = NULL;
-
-static size_t wlen(const WCHAR* s)
-{
-    size_t n = 0;
-    while (s && s[n] != L'\0') n++;
-    return n;
-}
 
 static BOOL get_module_dir(WCHAR* out_dir, DWORD cap)
 {
@@ -105,18 +35,18 @@ static BOOL get_module_dir(WCHAR* out_dir, DWORD cap)
 
 static BOOL join_path(WCHAR* dst, size_t cap, const WCHAR* base_dir, const WCHAR* suffix)
 {
-    size_t a = wlen(base_dir);
-    size_t b = wlen(suffix);
+    size_t a = wcslen(base_dir);
+    size_t b = wcslen(suffix);
     if (a + b + 1 > cap) return FALSE;
-    for (size_t i = 0; i < a; i++) dst[i] = base_dir[i];
-    for (size_t i = 0; i < b; i++) dst[a + i] = suffix[i];
+    memcpy(dst, base_dir, a * sizeof(WCHAR));
+    memcpy(dst + a, suffix, b * sizeof(WCHAR));
     dst[a + b] = L'\0';
     return TRUE;
 }
 
 static BOOL get_parent_dir(const WCHAR* path, WCHAR* out_dir, size_t cap)
 {
-    size_t len = wlen(path);
+    size_t len = wcslen(path);
     if (len == 0 || len >= cap) return FALSE;
     while (len > 0 && (path[len - 1] == L'\\' || path[len - 1] == L'/'))
     {
@@ -129,7 +59,7 @@ static BOOL get_parent_dir(const WCHAR* path, WCHAR* out_dir, size_t cap)
     if (len == 0) return FALSE;
     if (len > 3) len--;
     if (len + 1 > cap) return FALSE;
-    for (size_t i = 0; i < len; i++) out_dir[i] = path[i];
+    memcpy(out_dir, path, len * sizeof(WCHAR));
     out_dir[len] = L'\0';
     return TRUE;
 }
@@ -149,9 +79,9 @@ static BOOL has_config_in(const WCHAR* dir)
 
 static BOOL append_str(WCHAR* dst, size_t cap, size_t* pos, const WCHAR* src)
 {
-    size_t slen = wlen(src);
+    size_t slen = wcslen(src);
     if (*pos + slen + 1 > cap) return FALSE;
-    for (size_t i = 0; i < slen; i++) dst[*pos + i] = src[i];
+    memcpy(dst + *pos, src, slen * sizeof(WCHAR));
     *pos += slen;
     dst[*pos] = L'\0';
     return TRUE;
@@ -196,13 +126,13 @@ static void ensure_dirs_in(const WCHAR* base_dir)
     }
 }
 
-BOOL __stdcall _DllMainCRTStartup(HINSTANCE hinst, DWORD reason, LPVOID reserved)
+BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserved)
 {
-    (void)reserved;
-    if (reason == DLL_PROCESS_ATTACH)
+    (void)lpReserved;
+    if (ul_reason_for_call == DLL_PROCESS_ATTACH)
     {
-        g_module = hinst;
-        DisableThreadLibraryCalls(hinst);
+        g_module = hModule;
+        DisableThreadLibraryCalls(hModule);
     }
     return TRUE;
 }
@@ -253,8 +183,8 @@ __declspec(dllexport) int __cdecl launch_companion(void* lua_state_unused)
 
     STARTUPINFOW si;
     PROCESS_INFORMATION pi;
-    for (size_t i = 0; i < sizeof(si); i++) ((unsigned char*)&si)[i] = 0;
-    for (size_t i = 0; i < sizeof(pi); i++) ((unsigned char*)&pi)[i] = 0;
+    memset(&si, 0, sizeof(si));
+    memset(&pi, 0, sizeof(pi));
     si.cb = (DWORD)sizeof(si);
     si.dwFlags = STARTF_USESHOWWINDOW;
     si.wShowWindow = SW_HIDE;

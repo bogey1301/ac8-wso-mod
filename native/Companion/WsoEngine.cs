@@ -164,6 +164,17 @@ namespace AC8WsoCompanion
                     UpdateAircraft(ac);
                 }
 
+                // 同一マップでのミッションリスタート時は搭乗セリフ状態をリセット（context_changed 未到達時の保険）
+                bool isRestart;
+                if (type == "aircraft_changed" && JsonHelper.TryGetBool(ev, "restart", out isRestart) && isRestart && _aircraftIntroPlayed)
+                {
+                    ClearIntroTimer();
+                    _aircraftIntroPlayed = false;
+                    _pendingAircraftIntro = false;
+                    _pendingAircraftIntroSource = "";
+                    Logger.Log("[WSO] Mission restart detected; intro line re-armed (via " + source + ")");
+                }
+
                 // 完全除外ゲート
                 if (_currentExclusion != null)
                 {
@@ -421,6 +432,17 @@ namespace AC8WsoCompanion
                 {
                     touched = true;
                 }
+            }
+
+            bool restartVal;
+            if (JsonHelper.TryGetBool(ev, "mission_restart", out restartVal) && restartVal)
+            {
+                ClearIntroTimer();
+                _aircraftIntroPlayed = false;
+                _pendingAircraftIntro = false;
+                _pendingAircraftIntroSource = "";
+                string restartReason = JsonHelper.GetString(ev, "restart_reason", "mission_restart");
+                Logger.Log("[WSO] Mission restart detected (" + restartReason + "); intro line re-armed (via " + source + ")");
             }
 
             if (touched)

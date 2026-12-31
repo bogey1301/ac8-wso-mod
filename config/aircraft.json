@@ -99,15 +99,6 @@
       "seatRole": "EWO",
       "enabled": true,
       "patterns": ["ea18g", "ea-18g", "ea18_g", "pp.*18g"]
-    },
-    {
-      "id": "ea36",
-      "name": "EA-36 Barricader",
-      "role": "Jammer",
-      "crew": 2,
-      "seatRole": "EWO",
-      "enabled": false,
-      "patterns": ["ea36", "ea-36", "barricader"]
     }
   ]
 }

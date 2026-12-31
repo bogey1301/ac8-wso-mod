@@ -1,8 +1,8 @@
-# AC8 WSO Companion (`ac8-wso`)
+# AC8 WSO Radio Companion (`ac8-wso`)
 
 [English README](README.en.md)
 
-**ACE COMBAT 8: WINGS OF THEVE**（シングルプレイ／オフライン専用）向けの **WSO（兵装システム士官）音声・字幕オーバーレイ MOD** です。
+**ACE COMBAT 8: WINGS OF THEVE**（シングルプレイ／オフライン専用）向けの **WSO（兵装システム士官）無線音声・字幕オーバーレイ MOD** です（音声・字幕のみ。自動操縦・自動射撃・自動フレア等の操作自動化機能はありません）。
 
 - **Node.js 不要・2 ファイル構成配布**: 実行ファイルのみの `Companion` ZIP と Lua スクリプト／設定／音声／字幕の `Core` ZIP を **ACE8 Mod Launcher** に登録するだけで、ゲーム起動時に `AC8WsoCompanion.exe` が自動起動し、ゲーム終了時に自動終了します。
 - **複座機搭乗時のみ有効化**: `F-14A` / `F-14D` / `F-15E` / `F/A-18F` / `F-4E` / `MiG-31B` / `A-6E` / `Su-34` / `Su-30SM -MHY-` / `EA-6B` / `EA-18G`
