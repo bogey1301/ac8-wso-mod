@@ -398,6 +398,31 @@ local saw_pc_lost = false
 local saw_pawn_lost = false
 local pending_restart_intro = false
 local pending_restart_reason = ""
+local initial_start_pos = nil
+local pending_elapsed_reset = nil
+local MISSION_START_MATCH_RADIUS_M = 200.0
+
+local function get_actor_location_cm(pawn)
+    if not is_valid(pawn) then return nil end
+    local ok, loc = pcall(function() return pawn:K2_GetActorLocation() end)
+    if not ok or not loc then return nil end
+    local x, y, z
+    local ok_xyz = pcall(function()
+        x, y, z = loc.X, loc.Y, loc.Z
+    end)
+    if not ok_xyz or type(x) ~= "number" or type(y) ~= "number" or type(z) ~= "number" then
+        return nil
+    end
+    return { x = x, y = y, z = z }
+end
+
+local function distance_m(a, b)
+    if not a or not b then return nil end
+    local dx = a.x - b.x
+    local dy = a.y - b.y
+    local dz = a.z - b.z
+    return math.sqrt(dx * dx + dy * dy + dz * dz) / 100.0
+end
 
 local function is_ingame_map(map_name)
     if type(map_name) ~= "string" or map_name == "" then return false end
@@ -868,6 +893,7 @@ local state = {
     last_both_flare_btn = false,
     last_both_reloading = false,
     last_kills = nil,
+    last_gs_elapsed_time = nil,
     last_heartbeat_ms = 0,
     hooked_paths = {},
 }
@@ -927,6 +953,7 @@ local function reset_mission_state()
     state.last_flare = nil
     state.last_both_flare_btn = false
     state.last_kills = nil
+    state.last_gs_elapsed_time = nil
     state.low_altitude = false
     state.low_altitude_armed = false
     state.low_ammo = false
@@ -985,6 +1012,8 @@ local function tick_telemetry()
         saw_pawn_lost = false
         pending_restart_intro = false
         pending_restart_reason = ""
+        initial_start_pos = nil
+        pending_elapsed_reset = nil
         emit_event("context_changed", {
             map = state.map_name,
             aircraft = "",
@@ -1001,6 +1030,8 @@ local function tick_telemetry()
         reset_mission_state()
         saw_pc_lost = false
         saw_pawn_lost = false
+        initial_start_pos = nil
+        pending_elapsed_reset = nil
         emit_event("context_changed", {
             map = state.map_name,
             aircraft = "",
@@ -1019,6 +1050,8 @@ local function tick_telemetry()
         saw_pawn_lost = false
         pending_restart_intro = false
         pending_restart_reason = ""
+        initial_start_pos = nil
+        pending_elapsed_reset = nil
         if now_ms - state.last_heartbeat_ms >= config.heartbeat_interval_ms then
             state.last_heartbeat_ms = now_ms
             local hb = { in_flight = false, aircraft = "" }
@@ -1108,7 +1141,29 @@ local function tick_telemetry()
         log("ミッションリスタート検知: " .. reason)
     end
 
-    -- HUD / GameState をキャッシュして毎 tick の GetHUD / FindFirstOf を回避
+    -- GameState を先に取得して ElapsedTime 巻き戻り（同一オブジェクト再利用型リスタート）を検知
+    -- 実機検証 (PL_Mission005 / PL_Mission007):
+    --   RESTART MISSION / 初期CP / 中間CP のいずれも LiveGameState.ElapsedTime が 0 に巻き戻る。
+    --   そのためここでは巻き戻りを保留記録し、直後の操作可能タイミングで初期開始座標との距離を見て
+    --   「ミッション冒頭からのリスタート（鳴らす）」と「中間チェックポイント復帰（鳴らさない）」を切り分ける。
+    local gs = get_game_state(now_ms)
+    if is_valid(gs) then
+        local gs_elapsed = safe_get_prop(gs, "ElapsedTime", "number")
+        if type(gs_elapsed) == "number" then
+            if state.last_gs_elapsed_time ~= nil and gs_elapsed < state.last_gs_elapsed_time and last_aircraft_class ~= nil then
+                if initial_start_pos ~= nil then
+                    pending_elapsed_reset = {
+                        prev = state.last_gs_elapsed_time,
+                        now = gs_elapsed,
+                    }
+                    log(string.format("ElapsedTime 巻き戻り検知（座標判定待ち）: %s -> %s", tostring(state.last_gs_elapsed_time), tostring(gs_elapsed)))
+                end
+            end
+            state.last_gs_elapsed_time = gs_elapsed
+        end
+    end
+
+    -- HUD をキャッシュして毎 tick の GetHUD を回避
     local fields = config.telemetry_fields or {}
     if not is_valid(cached_hud) then
         cached_hud = nil
@@ -1130,7 +1185,6 @@ local function tick_telemetry()
         end
     end
     local hud = cached_hud
-    local gs = get_game_state(now_ms)
     -- フリーフライト判定（マップ毎に1回だけ評価）
     -- 実測: 通常/フリーミッションでは /Game/Maps/Ingame/MissionXXX/MC_MissionXXX.MC_MissionXXX、
     --       フリーフライトでは動的生成の /Engine/Transient.LiveCampaignMissionConfig_* が割り当てられる
@@ -1534,6 +1588,86 @@ local function tick_telemetry()
     local in_grace = (now_ms < state.mission_grace_until_ms) or (now_ms < state.cutscene_grace_until_ms)
     local active_flight = alive and not in_cutscene and not in_special_seq and not in_free_flight and not in_grace
 
+    -- 初回開始座標の記録および ElapsedTime 巻き戻りの種別確定（通常飛行 / 離陸・発艦開始時）
+    local at_playable_state = alive and not in_cutscene and not in_free_flight
+        and (not in_special_seq or state.sequence_reason == "takeoff")
+    if at_playable_state then
+        if initial_start_pos == nil then
+            local loc = get_actor_location_cm(pawn)
+            if loc then
+                initial_start_pos = loc
+                log(string.format("ミッション開始座標を記録: x=%.0f y=%.0f z=%.0f", loc.x, loc.y, loc.z))
+            end
+        elseif pending_elapsed_reset ~= nil then
+            local info = pending_elapsed_reset
+            pending_elapsed_reset = nil
+            local cur_pos = get_actor_location_cm(pawn)
+            local dist_m = distance_m(cur_pos, initial_start_pos)
+            if dist_m ~= nil and dist_m <= MISSION_START_MATCH_RADIUS_M then
+                local rounded_dist = math.floor(dist_m + 0.5)
+                state.last_hp = nil
+                state.last_flare = nil
+                state.last_kills = nil
+                state.low_altitude = false
+                state.low_altitude_armed = false
+                state.low_ammo = false
+                state.low_ammo_by_slot = {}
+                state.flare_low = false
+                state.flare_empty = false
+                state.flare_check_at_ms = nil
+                state.flare_count_at_press = nil
+                state.mission_grace_until_ms = now_ms + (config.mission_start_grace_ms or 5000)
+                state.psm_suppress_until_ms = 0
+                in_grace = true
+                active_flight = false
+                emit_event("context_changed", {
+                    map = state.map_name,
+                    aircraft = cls_name,
+                    free_flight = false,
+                    mission_restart = true,
+                    restart_reason = "elapsed_time_reset",
+                    elapsed_prev = info.prev,
+                    elapsed_now = info.now,
+                    start_dist_m = rounded_dist,
+                })
+                local ac_payload = {
+                    aircraft = cls_name,
+                    aircraft_full = full_name,
+                    map = state.map_name,
+                    restart = true,
+                    restart_reason = "elapsed_time_reset",
+                    start_dist_m = rounded_dist,
+                }
+                if state.mission_id ~= "" then
+                    ac_payload.mission = state.mission_id
+                end
+                emit_event("aircraft_changed", ac_payload)
+                log(string.format("ミッションリスタート確定: elapsed %s -> %s, dist=%dm", tostring(info.prev), tostring(info.now), rounded_dist))
+            else
+                -- 中間チェックポイント復帰: 搭乗セリフは鳴らさず、誤爆防止用の状態だけ安全リセット
+                state.last_hp = nil
+                state.last_flare = nil
+                state.low_altitude = false
+                state.low_altitude_armed = false
+                state.mission_grace_until_ms = now_ms + (config.mission_start_grace_ms or 5000)
+                state.psm_suppress_until_ms = 0
+                in_grace = true
+                active_flight = false
+                local rounded_dist = dist_m and math.floor(dist_m + 0.5) or -1
+                emit_event("context_changed", {
+                    map = state.map_name,
+                    aircraft = cls_name,
+                    free_flight = false,
+                    checkpoint_restart = true,
+                    elapsed_prev = info.prev,
+                    elapsed_now = info.now,
+                    start_dist_m = rounded_dist,
+                })
+                log(string.format("中間チェックポイント復帰（搭乗セリフ抑止）: elapsed %s -> %s, dist=%dm", tostring(info.prev), tostring(info.now), rounded_dist))
+            end
+        end
+    end
+
     -- 高度が一度安全高度を超えたら低高度警報をアーム（開始高度 100m での誤爆防止）
     if active_flight and airborne and type(altitude) == "number" and th.low_altitude_arm_m then
         if altitude >= th.low_altitude_arm_m then
@@ -1934,6 +2068,7 @@ local function tick_telemetry()
             throttle = input_throttle,
             aoa_deg = aoa_deg,
             psm_suppressed = psm_suppressed,
+            gs_elapsed = state.last_gs_elapsed_time,
         }
         if state.dialogue_source_active then
             hb.dialogue_playing = state.dialogue_playing
