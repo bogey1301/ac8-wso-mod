@@ -53,7 +53,7 @@ Disable or remove both **`AC8WsoModCore`** and **`AC8WsoModCompanion`** in ACE8 
 
 | File | Key Options |
 | :--- | :--- |
-| `app.json` | Voice language (`language`: `"auto"` follows in-game `VoiceLanguage`, or pin `"ja"` / `"en"`), subtitle language (`subtitleLanguage`: `"auto"` follows in-game subtitle setting, or pin `"ja"` / `"en"`), voice volume (`masterVolume`, default `0.4`), radio filter & PTT beeps (`radioEffect`, including `pttInGapMs`, `pttOutEnabled`, `pttOutGapMs`), auto-lower volume during in-game dialogue (`ducking.volumeMultiplier`, default `0.65`, `fadeDownMs`), minimum gap (`globalCooldownMs`), subtitle overlay (`overlay.enabled`, `topRatio`, `fontFamily`, `fontSize`, `speakerColor`, `textColor`, `lingerMs`, `fadeInMs`, `fadeOutMs`) |
+| `app.json` | Voice language (`language`: `"auto"` follows in-game `VoiceLanguage`, or pin `"ja"` / `"en"`), subtitle language (`subtitleLanguage`: `"auto"` follows in-game subtitle setting, or pin `"ja"` / `"en"`), voice volume (`masterVolume`, default `0.65`), radio filter & PTT beeps (`radioEffect`, including `pttInGapMs`, `pttOutEnabled`, `pttOutGapMs`), auto-lower volume during in-game dialogue (`ducking.volumeMultiplier`, default `0.65`, `fadeDownMs`), minimum gap (`globalCooldownMs`), subtitle overlay (`overlay.enabled`, `topRatio`, `fontFamily`, `fontSize`, `speakerColor`, `textColor`, `lingerMs`, `fadeInMs`, `fadeOutMs`) |
 | `events.json` | Per-event `enabled`, `priority`, `interrupt`, `cooldownMs`, `chance` |
 | `aircraft.json` | Two-seater detection table (`enabled`, `seatRole`, `patterns`) |
 | `exclusions.json` | Excluded missions/maps and intro-suppressed missions (`suppressIntroMissions`) |
@@ -66,7 +66,7 @@ Restart the game after editing config files.
   "language": "auto",
   "subtitleLanguage": "auto",
   "audio": {
-    "masterVolume": 0.4,
+    "masterVolume": 0.65,
     "ducking": {
       "enabled": true,
       "volumeMultiplier": 0.65

@@ -12,18 +12,18 @@
   },
   "audio": {
     "provider": "prerecorded",
-    "masterVolume": 0.4,
+    "masterVolume": 0.65,
     "radioEffect": {
       "enabled": true,
-      "highPassHz": 320,
-      "lowPassHz": 3300,
-      "drive": 1.4,
-      "noiseLevel": 0.012,
+      "highPassHz": 600,
+      "lowPassHz": 2800,
+      "drive": 1.6,
+      "noiseLevel": 0.003,
       "pttBeep": true,
-      "pttVolume": 0.35,
-      "pttInGapMs": 100,
+      "pttVolume": 0.50,
+      "pttInGapMs": 30,
       "pttOutEnabled": true,
-      "pttOutGapMs": 100
+      "pttOutGapMs": 30
     },
     "avoidImmediateRepeat": true,
     "maxQueueSize": 4,

@@ -51,7 +51,7 @@ ACE8 Mod Launcher で **`AC8WsoModCore`** と **`AC8WsoModCompanion`** を無効
 
 | ファイル | 主な設定項目 |
 | :--- | :--- |
-| `app.json` | 音声言語（`language`: `"auto"` でゲーム内 `VoiceLanguage` に自動追従、`"ja"` / `"en"` で固定）、字幕言語（`subtitleLanguage`: `"auto"` でゲーム内字幕言語に自動追従、`"ja"` / `"en"` で固定）、WSO ボイス音量（`masterVolume`、既定 `0.4`）、無線フィルタ・PTT ビープ（`radioEffect`：`pttInGapMs`, `pttOutEnabled`, `pttOutGapMs` 含む）、本編無線中に自動で下げる音量設定（`ducking.volumeMultiplier`、既定 `0.65` / `fadeDownMs`）、発話間隔（`globalCooldownMs`）、オーバーレイ字幕（`overlay.enabled`, `topRatio`, `fontFamily`, `fontSize`, `speakerColor`, `textColor`, `lingerMs`, `fadeInMs`, `fadeOutMs`） |
+| `app.json` | 音声言語（`language`: `"auto"` でゲーム内 `VoiceLanguage` に自動追従、`"ja"` / `"en"` で固定）、字幕言語（`subtitleLanguage`: `"auto"` でゲーム内字幕言語に自動追従、`"ja"` / `"en"` で固定）、WSO ボイス音量（`masterVolume`、既定 `0.65`）、無線フィルタ・PTT ビープ（`radioEffect`：`pttInGapMs`, `pttOutEnabled`, `pttOutGapMs` 含む）、本編無線中に自動で下げる音量設定（`ducking.volumeMultiplier`、既定 `0.65` / `fadeDownMs`）、発話間隔（`globalCooldownMs`）、オーバーレイ字幕（`overlay.enabled`, `topRatio`, `fontFamily`, `fontSize`, `speakerColor`, `textColor`, `lingerMs`, `fadeInMs`, `fadeOutMs`） |
 | `events.json` | イベントごとの `enabled`, `priority`, `interrupt`, `cooldownMs`, `chance` |
 | `aircraft.json` | 複座機判定テーブル（`enabled`, `seatRole`, `patterns`） |
 | `exclusions.json` | 除外ミッション／マップ、搭乗セリフ抑止ミッション（`suppressIntroMissions`） |
@@ -64,7 +64,7 @@ ACE8 Mod Launcher で **`AC8WsoModCore`** と **`AC8WsoModCompanion`** を無効
   "language": "auto",
   "subtitleLanguage": "auto",
   "audio": {
-    "masterVolume": 0.4,
+    "masterVolume": 0.65,
     "ducking": {
       "enabled": true,
       "volumeMultiplier": 0.65
