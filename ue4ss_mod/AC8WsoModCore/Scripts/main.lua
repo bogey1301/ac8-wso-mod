@@ -865,7 +865,7 @@ local state = {
     psm_suppress_until_ms = 0,
     last_hp = nil,
     last_flare = nil,
-    last_any_flare_btn = false,
+    last_both_flare_btn = false,
     last_both_reloading = false,
     last_kills = nil,
     last_heartbeat_ms = 0,
@@ -925,7 +925,7 @@ local function reset_mission_state()
     last_gs_search_ms = -10000
     state.last_hp = nil
     state.last_flare = nil
-    state.last_any_flare_btn = false
+    state.last_both_flare_btn = false
     state.last_kills = nil
     state.low_altitude = false
     state.low_altitude_armed = false
@@ -1693,14 +1693,15 @@ local function tick_telemetry()
 
     -- 6.5. フレア使用・残量低下・枯渇・リロード中不発
     -- ※ 実測により bActivateFlareL / bActivateFlareR はリロード中フラグではなく
-    --    「フレア発動トリガーが押された瞬間（約0.1〜0.3秒のパルス）」と判明。
-    --    そのため「立ち上がりエッジ」でチェックを予約し、一定時間後に残数が減らず
-    --    1発以上残っていた場合のみ左右ともリロード中（flare_reloading）と判定する。
+    --    L3 / R3 の入力パルス（同時押し時のみ発動）と判明。
+    --    or 判定だと L3 のみ・R3 のみ押下で誤発火するため、両方 true の立ち上がりエッジで
+    --    チェックを予約し、一定時間後に残数が減らず 1 発以上残っている（かつ満タン未満の）
+    --    場合のみ左右ともリロード中（flare_reloading）と判定する。
     local flare_l = safe_get_prop(pawn, "bActivateFlareL", "boolean")
     local flare_r = safe_get_prop(pawn, "bActivateFlareR", "boolean")
-    local any_flare_btn = (flare_l == true or flare_r == true)
-    local flare_btn_edge = any_flare_btn and not state.last_any_flare_btn
-    state.last_any_flare_btn = any_flare_btn
+    local both_flare_btn = (flare_l == true and flare_r == true)
+    local flare_btn_edge = both_flare_btn and not state.last_both_flare_btn
+    state.last_both_flare_btn = both_flare_btn
 
     if is_valid(cached_weapon_act) then
         if cached_flare_reload_time == nil then
@@ -1738,19 +1739,23 @@ local function tick_telemetry()
                     state.flare_check_at_ms = nil
                     state.flare_count_at_press = nil
                     emit_event("flare_empty", { aircraft = cls_name, flare = flare, max_flare = max_flare, source = "press" })
-                else
+                elseif type(max_flare) ~= "number" or max_flare <= 0 or flare < max_flare then
                     state.flare_check_at_ms = now_ms + (config.flare_reloading_check_delay_ms or 350)
                     state.flare_count_at_press = flare
+                else
+                    state.flare_check_at_ms = nil
+                    state.flare_count_at_press = nil
                 end
             end
         end
 
-        -- 押下後しばらく待っても残数が減らず 1 以上残っている -> 左右ともリロード中と確定
+        -- 押下後しばらく待っても残数が減らず 1 以上残っている（かつ満タン未満） -> 左右ともリロード中と確定
         if state.flare_check_at_ms and now_ms >= state.flare_check_at_ms then
             local count_at_press = state.flare_count_at_press
             state.flare_check_at_ms = nil
             state.flare_count_at_press = nil
-            if type(count_at_press) == "number" and flare >= count_at_press and flare > 0 then
+            if type(count_at_press) == "number" and flare >= count_at_press and flare > 0
+                and (type(max_flare) ~= "number" or max_flare <= 0 or flare < max_flare) then
                 emit_event("flare_reloading", {
                     aircraft = cls_name,
                     flare = flare,
@@ -1779,7 +1784,7 @@ local function tick_telemetry()
         state.last_flare = flare
     elseif not active_flight then
         state.last_flare = nil
-        state.last_any_flare_btn = false
+        state.last_both_flare_btn = false
         state.flare_check_at_ms = nil
         state.flare_count_at_press = nil
     end
