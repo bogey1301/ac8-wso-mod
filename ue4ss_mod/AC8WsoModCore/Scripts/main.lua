@@ -307,7 +307,6 @@ local function emit_event(event_type, payload)
     local line = json_encode_object(record) .. "\n"
     local ok, err = pcall(function()
         event_file:write(line)
-        event_file:flush()
     end)
     if not ok then
         log("書き込み失敗、再オープンします: " .. tostring(err))
@@ -1934,52 +1933,62 @@ local function tick_telemetry()
     --   ③ 非カットシーン中 (発艦/離陸シーケンス含む): "CLEARED FOR TAKEOFF" で intro_ready を通知
     --      （※ "START MISSION" は離陸前カットシーン直前のダミー遷移で一瞬出ることがあるため除外）
     if (active_flight or (alive and not in_cutscene)) and is_valid(cached_hud_msg_widget) then
+        local check_destroyed = active_flight
+        local check_pull_up = use_hud_pull_up
+        local check_intro_ready = (state.sequence_reason == "takeoff") or (state.special_sequence and not active_flight)
         local has_destroyed = false
         local has_pull_up = false
         local has_intro_ready = false
         local intro_trigger_text = ""
-        pcall(function()
-            local arr = cached_hud_msg_widget.MessageTexts
-            if arr and arr.ForEach then
-                local ok_n, arr_n = pcall(function() return arr:GetArrayNum() end)
-                if ok_n and type(arr_n) == "number" and arr_n == 0 then
-                    return
+        if check_destroyed or check_pull_up or check_intro_ready then
+            pcall(function()
+                local arr = cached_hud_msg_widget.MessageTexts
+                if arr and arr.ForEach then
+                    local ok_n, arr_n = pcall(function() return arr:GetArrayNum() end)
+                    if ok_n and type(arr_n) == "number" and arr_n == 0 then
+                        return
+                    end
+                    arr:ForEach(function(_, elem)
+                        if (not check_destroyed or has_destroyed)
+                            and (not check_pull_up or has_pull_up)
+                            and (not check_intro_ready or has_intro_ready) then
+                            return
+                        end
+                        local v = elem
+                        local ok_g, gv = pcall(function() return elem:get() end)
+                        if ok_g and gv ~= nil then
+                            v = gv
+                        end
+                        local s = nil
+                        if type(v) == "string" then
+                            s = v
+                        elseif v ~= nil then
+                            local ok_ts, ts = pcall(function() return v:ToString() end)
+                            if ok_ts and type(ts) == "string" then
+                                s = ts
+                            elseif is_valid(v) then
+                                s = read_widget_text(v)
+                            end
+                        end
+                        if type(s) == "string" then
+                            local up = s:upper()
+                            if check_destroyed and not has_destroyed
+                                and (up:find("DESTROYED", 1, true) or s:find("撃破", 1, true) or s:find("撃墜", 1, true)) then
+                                has_destroyed = true
+                            end
+                            -- カットシーン中・グレース中も PULL UP 表示状態を同期して、直後の持ち越し誤爆を防ぐ
+                            if check_pull_up and not has_pull_up and up:find("PULL UP", 1, true) then
+                                has_pull_up = true
+                            end
+                            if check_intro_ready and not has_intro_ready and up:find("CLEARED FOR TAKEOFF", 1, true) then
+                                has_intro_ready = true
+                                intro_trigger_text = s
+                            end
+                        end
+                    end)
                 end
-                arr:ForEach(function(_, elem)
-                    if has_destroyed and has_pull_up and has_intro_ready then return end
-                    local v = elem
-                    local ok_g, gv = pcall(function() return elem:get() end)
-                    if ok_g and gv ~= nil then
-                        v = gv
-                    end
-                    local s = nil
-                    if type(v) == "string" then
-                        s = v
-                    elseif v ~= nil then
-                        local ok_ts, ts = pcall(function() return v:ToString() end)
-                        if ok_ts and type(ts) == "string" then
-                            s = ts
-                        elseif is_valid(v) then
-                            s = read_widget_text(v)
-                        end
-                    end
-                    if type(s) == "string" then
-                        local up = s:upper()
-                        if active_flight and (up:find("DESTROYED", 1, true) or s:find("撃破", 1, true) or s:find("撃墜", 1, true)) then
-                            has_destroyed = true
-                        end
-                        -- カットシーン中・グレース中も PULL UP 表示状態を同期して、直後の持ち越し誤爆を防ぐ
-                        if use_hud_pull_up and up:find("PULL UP", 1, true) then
-                            has_pull_up = true
-                        end
-                        if up:find("CLEARED FOR TAKEOFF", 1, true) then
-                            has_intro_ready = true
-                            intro_trigger_text = s
-                        end
-                    end
-                end)
-            end
-        end)
+            end)
+        end
         if active_flight then
             if has_destroyed and not last_msg_destroyed then
                 if now_ms - last_enemy_destroyed_ms >= 1500 then
