@@ -10,7 +10,7 @@ A **WSO (Weapon Systems Officer) radio voice & subtitle overlay mod** for **ACE 
   - In-memory aviation radio DSP filter (bandpass, soft saturation, light static, PTT start/end beeps)
   - Automatically lowers WSO volume during in-game radio dialogue (both portrait and non-portrait lines; latched 60ms fade-down if dialogue starts mid-line)
   - Click-through, non-focusing transparent subtitle overlay (`#63F0A8` speaker & brackets, `<< line >>`, crisp cut-in/cut-out)
-  - **Automatic voice & subtitle language switching**: Both voice language (`VoiceLanguage`) and subtitle language (`SubtitleLanguage`) follow your in-game settings (`System.sav`, read-only). When English voice files are not installed yet, playback automatically falls back to sample beep WAVs under `audio/sample/en/` (or synthetic beeps in memory if `sample/` is removed)
+  - **Automatic voice & subtitle language switching**: Includes both Japanese and English voice packs (`audio/ja/` and `audio/en/`), following your in-game `VoiceLanguage` and `SubtitleLanguage` settings (`System.sav`, read-only). If any English voice folder is removed or missing, playback automatically falls back to sample beep WAVs under `audio/sample/en/` (or synthetic beeps in memory if `sample/` is removed)
 - **Scene exclusions & accurate triggers**:
   - Automatically muted in Prologue (`PL_Mission001`), scripted WSO story mission (`PL_Mission015`), Ending/Cinematics, in-game cutscenes, `_Opening` maps, and **Free Flight**
   - Special sequences: aerial refueling (`weapon_disabled`), landing/trap (`landing`), takeoff/catapult (`takeoff`: plays intro line once after `CLEARED FOR TAKEOFF`; never repeats on mid-mission re-launch)
@@ -28,7 +28,7 @@ A **WSO (Weapon Systems Officer) radio voice & subtitle overlay mod** for **ACE 
 To separate binary review from routine data updates, this mod is distributed as **two ZIP files** — both can be registered directly in **ACE8 Mod Launcher**:
 
 1. **`AC8WsoMod-Companion-v0.1.0.zip`** (root `AC8WsoModCompanion/`) — Executables (`AC8WsoCompanion.exe` / `AC8WsoLauncher.dll`) + minimal launcher recognition stub
-2. **`AC8WsoMod-Core-v0.1.0.zip`** (root `AC8WsoModCore/`) — Lua scripts, config, audio, and subtitles only (contains **no** `.exe` or `.dll` files)
+2. **`AC8WsoMod-Core-v0.2.0.zip`** (root `AC8WsoModCore/`) — Lua scripts, config, audio, and subtitles only (contains **no** `.exe` or `.dll` files)
 
 ### Steps
 1. Prepare **RE-UE4SS (experimental)** and an offline EAC-disabled setup (**ACE8 Mod Launcher** Modded mode is recommended).
@@ -74,7 +74,7 @@ Restart the game after editing config files.
   }
 }
 ```
-- `language`: `"auto"` (reads `VoiceLanguage` from `System.sav` read-only; non-Japanese languages use `audio/en/`, falling back to `audio/sample/en/` beep WAVs and then in-memory synthetic beeps when missing), `"ja"`, or `"en"`
+- `language`: `"auto"` (reads `VoiceLanguage` from `System.sav` read-only; non-Japanese languages use `audio/en/`, falling back to `audio/sample/en/` beep WAVs and then in-memory synthetic beeps if missing), `"ja"`, or `"en"`
 - `masterVolume`: Overall WSO voice volume (`0.0` to `1.0`)
 - `ducking.volumeMultiplier`: Volume multiplier while in-game radio dialogue is playing (`0.65` = 65%)
 - `subtitleLanguage`: `"auto"` (reads `SubtitleLanguage` from `System.sav` read-only; loads `subtitles\<lang>.json` when available and falls back to `en.json` -> `sample\en.json`), `"ja"`, `"en"`, etc.
@@ -111,12 +111,12 @@ See [audio/en/README.md](audio/en/README.md) for custom WAV replacement details 
 
 ## Credits & License
 
-- **Voice Conversion Tool**: [Seed-VC](https://github.com/Plachtaa/seed-vc) (GPL-3.0) — used as an external tool to convert the author's own recorded voice; Seed-VC source code is not bundled in this repository.
-- **Voice Model**: 阿井田 茂 (created by 古山キリヲ / AivisSpeech / ACML 1.0)
-  - Bundled audio under `audio/ja/` consists of **unofficial synthesized/converted voices** and is not affiliated with or endorsed by the speaker, model creator, or game publisher.
-  - Used and distributed in compliance with the Aivis Common Model License (ACML) 1.0 (official text is in Japanese only).
+- **Voice Conversion Tool**: [Seed-VC](https://github.com/Plachtaa/seed-vc) (GPL-3.0) — used as an external tool for voice conversion; Seed-VC source code is not bundled in this repository.
+- **Speech Synthesis & Reference Voice Design**: [Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS) (Apache 2.0)
+  - Bundled `audio/en/` lines are generated with Qwen3-TTS (`CustomVoice` / `ryan`) as guide audio and converted via Seed-VC to an original reference voice designed with Qwen3-TTS (`VoiceDesign`).
+  - Bundled `audio/ja/` lines use the author's own recorded guide audio converted via Seed-VC to the same original reference voice.
 
 ## Notice
 
-- This is an **unofficial fan-made mod** and is not affiliated with the game developer, publisher, or voice model creator/speaker.
+- This is an **unofficial fan-made mod** and is not affiliated with the game developer or publisher.
 - Disabling EasyAntiCheat and installing UE4SS are strictly for **single-player / offline use only**. Always switch back to Unmodded mode in ACE8 Mod Launcher (or disable UE4SS and this mod) before playing online.
