@@ -16,6 +16,7 @@ if ($CompanionOnly -and $CoreOnly) {
     throw "-CompanionOnly と -CoreOnly は同時に指定できません。"
 }
 
+Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
@@ -40,6 +41,51 @@ $CompanionStage = Join-Path $DistRoot "_staging_companion"
 $CoreStage = Join-Path $DistRoot "_staging_core"
 $CompanionZipPath = Join-Path $DistRoot "AC8WsoMod-Companion-v$CompanionVersion.zip"
 $CoreZipPath = Join-Path $DistRoot "AC8WsoMod-Core-v$Version.zip"
+
+function New-PosixZipFromDirectory {
+    param(
+        [Parameter(Mandatory = $true)][string]$SourceDir,
+        [Parameter(Mandatory = $true)][string]$ZipFile,
+        [string]$RootPrefix = ""
+    )
+    if (Test-Path $ZipFile) { Remove-Item -Path $ZipFile -Force }
+    $srcFull = [System.IO.Path]::GetFullPath($SourceDir).TrimEnd('\', '/')
+    $archive = [System.IO.Compression.ZipFile]::Open($ZipFile, [System.IO.Compression.ZipArchiveMode]::Create)
+    try {
+        # PowerShell 5.1 の Compress-Archive は '\' 区切り＆末尾 '\' のディレクトリエントリを作るため、
+        # ZIP 仕様準拠の '/' 区切り・ファイルエントリのみで格納する（Go archive/zip 等の is a directory エラー防止）
+        $files = Get-ChildItem -Path $srcFull -File -Recurse | Sort-Object FullName
+        foreach ($file in $files) {
+            $rel = $file.FullName.Substring($srcFull.Length + 1) -replace '\\', '/'
+            $entryName = if ([string]::IsNullOrEmpty($RootPrefix)) { $rel } else { ($RootPrefix.TrimEnd('/') + '/' + $rel) }
+            [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+                $archive,
+                $file.FullName,
+                $entryName,
+                [System.IO.Compression.CompressionLevel]::Optimal
+            ) | Out-Null
+        }
+    } finally {
+        $archive.Dispose()
+    }
+}
+
+function Assert-PosixZipEntries {
+    param([string]$ZipFile)
+    $archive = [System.IO.Compression.ZipFile]::OpenRead($ZipFile)
+    try {
+        foreach ($entry in $archive.Entries) {
+            if ($entry.FullName.Contains('\')) {
+                throw "ZIP エントリにバックスラッシュ '\' が含まれています: $($entry.FullName)"
+            }
+            if ([string]::IsNullOrEmpty($entry.Name) -or $entry.FullName.EndsWith('/')) {
+                throw "ZIP エントリに不要なディレクトリエントリが含まれています: $($entry.FullName)"
+            }
+        }
+    } finally {
+        $archive.Dispose()
+    }
+}
 
 function Get-ZipEntryNames {
     param([string]$ZipFile)
@@ -85,7 +131,8 @@ try {
         Copy-Item -Path $CompanionExe -Destination (Join-Path $CompanionBinDst "AC8WsoCompanion.exe") -Force
         Copy-Item -Path $LauncherDll -Destination (Join-Path $CompanionBinDst "AC8WsoLauncher.dll") -Force
 
-        Compress-Archive -Path $CompanionPkgDir -DestinationPath $CompanionZipPath -Force
+        New-PosixZipFromDirectory -SourceDir $CompanionPkgDir -ZipFile $CompanionZipPath -RootPrefix "AC8WsoModCompanion"
+        Assert-PosixZipEntries -ZipFile $CompanionZipPath
 
         # 中身監査: 想定した 4 ファイルのみであること
         $compEntries = @(Get-ZipEntryNames -ZipFile $CompanionZipPath)
@@ -162,7 +209,8 @@ try {
         $AppJson.ipc.eventFilePath = "./runtime/events.jsonl"
         $AppJson | ConvertTo-Json -Depth 10 | Set-Content -Path $AppJsonPath -Encoding UTF8
 
-        Compress-Archive -Path $CorePkgDir -DestinationPath $CoreZipPath -Force
+        New-PosixZipFromDirectory -SourceDir $CorePkgDir -ZipFile $CoreZipPath -RootPrefix "AC8WsoModCore"
+        Assert-PosixZipEntries -ZipFile $CoreZipPath
 
         # 中身監査: 実行ファイル・バイナリ・公開時の probe.lua が含まれていないことを保証
         $coreEntries = @(Get-ZipEntryNames -ZipFile $CoreZipPath)
