@@ -1,0 +1,141 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (default: v<VERSION>)'
+        required: false
+        default: ''
+      draft:
+        description: 'Create as draft release'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: powershell
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version and tag
+        id: meta
+        run: |
+          $ErrorActionPreference = "Stop"
+          $repoVersion = (Get-Content -Path "VERSION" -Raw -Encoding UTF8).Trim()
+          if ([string]::IsNullOrWhiteSpace($repoVersion)) {
+            throw "VERSION file is empty."
+          }
+
+          if ("${{ github.event_name }}" -eq "workflow_dispatch" -and -not [string]::IsNullOrWhiteSpace("${{ inputs.tag }}")) {
+            $tag = "${{ inputs.tag }}".Trim()
+          } elseif ("${{ github.ref_type }}" -eq "tag") {
+            $tag = "${{ github.ref_name }}"
+          } else {
+            $tag = "v$repoVersion"
+          }
+
+          $tagVersion = $tag.TrimStart('v')
+          if ($tagVersion -ne $repoVersion) {
+            throw "Tag version ($tagVersion) does not match VERSION file ($repoVersion)."
+          }
+
+          "version=$repoVersion" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Building release $tag (version $repoVersion)"
+
+      - name: Build and package release ZIPs
+        run: |
+          $ErrorActionPreference = "Stop"
+          .\scripts\package-mod.ps1 -Version "${{ steps.meta.outputs.version }}"
+
+      - name: Generate SHA-256 checksums
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ver = "${{ steps.meta.outputs.version }}"
+          $files = @(
+            "dist\AC8WsoMod-Core-v$ver.zip",
+            "dist\AC8WsoMod-Companion-v$ver.zip",
+            "bin\AC8WsoCompanion.exe",
+            "bin\AC8WsoLauncher.dll"
+          )
+          $lines = foreach ($f in $files) {
+            if (-not (Test-Path $f)) { throw "Expected file not found: $f" }
+            $h = (Get-FileHash -Path $f -Algorithm SHA256).Hash.ToLowerInvariant()
+            $name = Split-Path -Leaf $f
+            "$h  $name"
+          }
+          $outPath = "dist\SHA256SUMS.txt"
+          Set-Content -Path $outPath -Value ($lines -join "`n") -Encoding ascii
+          Write-Host "=== SHA256SUMS.txt ==="
+          Get-Content -Path $outPath
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ac8-wso-mod-${{ steps.meta.outputs.tag }}
+          path: |
+            dist/AC8WsoMod-Core-v${{ steps.meta.outputs.version }}.zip
+            dist/AC8WsoMod-Companion-v${{ steps.meta.outputs.version }}.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $ver = "${{ steps.meta.outputs.version }}"
+          $coreZip = "dist\AC8WsoMod-Core-v$ver.zip"
+          $compZip = "dist\AC8WsoMod-Companion-v$ver.zip"
+          $sums = "dist\SHA256SUMS.txt"
+
+          $notesLines = @(
+            "## AC8 WSO Radio Companion $tag",
+            "",
+            "Built directly from source in GitHub Actions (Windows runner) using ``scripts/package-mod.ps1``.",
+            "",
+            "### Files (install BOTH for initial setup)",
+            "- ``AC8WsoMod-Core-v$ver.zip`` - Lua scripts, config, audio, and subtitles (no ``.exe`` / ``.dll``)",
+            "- ``AC8WsoMod-Companion-v$ver.zip`` - ``AC8WsoCompanion.exe``, ``AC8WsoLauncher.dll``, and launcher stub",
+            "- ``SHA256SUMS.txt`` - SHA-256 checksums for the ZIPs and compiled binaries",
+            "",
+            "### Installation",
+            "- Install **both** ZIP files (Core & Companion) via ACE8 Mod Launcher (drag & drop both ZIPs and enable both under SCRIPT MODS) or extract into ``ue4ss\Mods\``.",
+            "- Single-player / offline only. Switch back to Unmodded mode (or disable UE4SS and this mod) before playing online."
+          )
+          $notesFile = Join-Path $env:RUNNER_TEMP "release-notes.md"
+          [System.IO.File]::WriteAllText($notesFile, ($notesLines -join "`n"), (New-Object System.Text.UTF8Encoding($false)))
+
+          $prevEap = $ErrorActionPreference
+          $ErrorActionPreference = "Continue"
+          gh release view $tag *> $null
+          $releaseExists = ($LASTEXITCODE -eq 0)
+          $ErrorActionPreference = $prevEap
+
+          if ($releaseExists) {
+            Write-Host "Release $tag already exists; updating assets..."
+            gh release upload $tag $coreZip $compZip $sums --clobber
+          } else {
+            $argsList = @("release", "create", $tag, $coreZip, $compZip, $sums, "--title", "AC8 WSO Radio Companion $tag", "--notes-file", $notesFile)
+            if ("${{ inputs.draft }}" -eq "true") {
+              $argsList += "--draft"
+            }
+            & gh @argsList
+          }
+          if ($LASTEXITCODE -ne 0) {
+            throw "Failed to publish GitHub Release (exit=$LASTEXITCODE)"
+          }
