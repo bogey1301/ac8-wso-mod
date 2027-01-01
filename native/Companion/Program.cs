@@ -223,7 +223,12 @@ namespace AC8WsoCompanion
                                         return;
                                     }
 
-                                    bool running = Process.GetProcessesByName("AceCombat8").Length > 0;
+                                    Process[] procs = Process.GetProcessesByName("AceCombat8");
+                                    bool running = procs.Length > 0;
+                                    for (int i = 0; i < procs.Length; i++)
+                                    {
+                                        procs[i].Dispose();
+                                    }
                                     if (running)
                                     {
                                         gameSeen = true;

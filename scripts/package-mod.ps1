@@ -27,7 +27,12 @@ if ([string]::IsNullOrWhiteSpace($Version)) {
     $Version = (Get-Content -Path $VersionFile -Raw -Encoding UTF8).Trim()
 }
 if ([string]::IsNullOrWhiteSpace($CompanionVersion)) {
-    $CompanionVersion = $Version
+    $CompanionVersionFile = Join-Path $ProjectRoot "COMPANION_VERSION"
+    if (Test-Path $CompanionVersionFile) {
+        $CompanionVersion = (Get-Content -Path $CompanionVersionFile -Raw -Encoding UTF8).Trim()
+    } else {
+        $CompanionVersion = $Version
+    }
 }
 
 $BuildCompanion = -not $CoreOnly

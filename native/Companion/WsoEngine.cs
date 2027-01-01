@@ -85,7 +85,8 @@ namespace AC8WsoCompanion
 
                 if (type == "mod_started")
                 {
-                    Logger.Log("[WSO] UE4SS mod connected (v" + JsonHelper.GetString(ev, "version", "unknown") + ", via " + source + ")");
+                    string coreVer = JsonHelper.GetString(ev, "version", "unknown");
+                    Logger.Log("[WSO] UE4SS mod connected (Core v" + coreVer + " / Companion v" + BuildInfo.Version + ", via " + source + ")");
                     return;
                 }
                 if (type == "probe_completed")
@@ -164,15 +165,19 @@ namespace AC8WsoCompanion
                     UpdateAircraft(ac);
                 }
 
-                // 同一マップでのミッションリスタート時は搭乗セリフ状態をリセット（context_changed 未到達時の保険）
+                // 同一マップでのミッションリスタート時は搭乗セリフ状態とクールダウンをリセット（context_changed 未到達時の保険）
                 bool isRestart;
-                if (type == "aircraft_changed" && JsonHelper.TryGetBool(ev, "restart", out isRestart) && isRestart && _aircraftIntroPlayed)
+                if (type == "aircraft_changed" && JsonHelper.TryGetBool(ev, "restart", out isRestart) && isRestart)
                 {
-                    ClearIntroTimer();
-                    _aircraftIntroPlayed = false;
-                    _pendingAircraftIntro = false;
-                    _pendingAircraftIntroSource = "";
-                    Logger.Log("[WSO] Mission restart detected; intro line re-armed (via " + source + ")");
+                    _cooldowns.Remove("aircraft_changed");
+                    if (_aircraftIntroPlayed)
+                    {
+                        ClearIntroTimer();
+                        _aircraftIntroPlayed = false;
+                        _pendingAircraftIntro = false;
+                        _pendingAircraftIntroSource = "";
+                        Logger.Log("[WSO] Mission restart detected; intro line re-armed (via " + source + ")");
+                    }
                 }
 
                 // 完全除外ゲート
@@ -437,12 +442,23 @@ namespace AC8WsoCompanion
             bool restartVal;
             if (JsonHelper.TryGetBool(ev, "mission_restart", out restartVal) && restartVal)
             {
-                ClearIntroTimer();
+                StopPlaybackAndQueue();
                 _aircraftIntroPlayed = false;
                 _pendingAircraftIntro = false;
                 _pendingAircraftIntroSource = "";
+                _cooldowns.Remove("aircraft_changed");
                 string restartReason = JsonHelper.GetString(ev, "restart_reason", "mission_restart");
                 Logger.Log("[WSO] Mission restart detected (" + restartReason + "); intro line re-armed (via " + source + ")");
+            }
+
+            bool checkpointVal;
+            if (JsonHelper.TryGetBool(ev, "checkpoint_restart", out checkpointVal) && checkpointVal)
+            {
+                double distVal;
+                string distTag = JsonHelper.TryGetDouble(ev, "start_dist_m", out distVal)
+                    ? (", dist=" + Math.Round(distVal).ToString(CultureInfo.InvariantCulture) + "m")
+                    : "";
+                Logger.Log("[WSO] Checkpoint restart detected; intro line kept suppressed" + distTag + " (via " + source + ")");
             }
 
             if (touched)
