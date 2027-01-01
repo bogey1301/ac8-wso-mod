@@ -5,21 +5,23 @@ on:
     branches:
       - main
     tags:
+      - 'v*'
       - 'core-v*'
       - 'companion-v*'
   workflow_dispatch:
     inputs:
       target:
-        description: 'Release target (core / companion / both)'
+        description: 'Release target (all: v* bundle / core: core-v* / companion: companion-v* / both: separate)'
         required: false
         type: choice
         options:
+          - all
           - core
           - companion
           - both
-        default: core
+        default: all
       tag:
-        description: 'Release tag override (default: core-v<VERSION> or companion-v<COMPANION_VERSION>)'
+        description: 'Release tag override (default: v<VERSION>, core-v<VERSION>, or companion-v<COMPANION_VERSION>)'
         required: false
         default: ''
       draft:
@@ -38,10 +40,12 @@ jobs:
       run:
         shell: powershell
     outputs:
+      run_bundle: ${{ steps.plan.outputs.run_bundle }}
       run_core: ${{ steps.plan.outputs.run_core }}
       run_companion: ${{ steps.plan.outputs.run_companion }}
       core_version: ${{ steps.plan.outputs.core_version }}
       companion_version: ${{ steps.plan.outputs.companion_version }}
+      bundle_tag: ${{ steps.plan.outputs.bundle_tag }}
       core_tag: ${{ steps.plan.outputs.core_tag }}
       companion_tag: ${{ steps.plan.outputs.companion_tag }}
       allow_clobber: ${{ steps.plan.outputs.allow_clobber }}
@@ -50,8 +54,6 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
       - name: Resolve release plan
         id: plan
@@ -66,8 +68,10 @@ jobs:
             throw "COMPANION_VERSION file is empty."
           }
 
+          $runBundle = $false
           $runCore = $false
           $runCompanion = $false
+          $bundleTag = "v$coreVersion"
           $coreTag = "core-v$coreVersion"
           $companionTag = "companion-v$companionVersion"
           $allowClobber = $false
@@ -79,12 +83,17 @@ jobs:
 
           if ($eventName -eq "workflow_dispatch") {
             $target = "${{ inputs.target }}".Trim().ToLowerInvariant()
-            if ([string]::IsNullOrWhiteSpace($target)) { $target = "core" }
+            if ([string]::IsNullOrWhiteSpace($target)) { $target = "all" }
             $overrideTag = "${{ inputs.tag }}".Trim()
             $allowClobber = $true
             $draft = if ("${{ inputs.draft }}" -eq "true") { "true" } else { "false" }
 
-            if ($target -eq "core" -or $target -eq "both") {
+            if ($target -eq "all") {
+              $runBundle = $true
+              if (-not [string]::IsNullOrWhiteSpace($overrideTag)) {
+                $bundleTag = $overrideTag
+              }
+            } elseif ($target -eq "core" -or $target -eq "both") {
               $runCore = $true
               if ($target -eq "core" -and -not [string]::IsNullOrWhiteSpace($overrideTag)) {
                 $coreTag = $overrideTag
@@ -112,64 +121,136 @@ jobs:
               }
               $coreTag = $refName
               $runCore = $true
+            } elseif ($refName.StartsWith("v")) {
+              $tagVer = $refName.Substring(1)
+              if ($tagVer -ne $coreVersion) {
+                throw "Tag version ($tagVer) does not match VERSION ($coreVersion)."
+              }
+              $bundleTag = $refName
+              $runBundle = $true
             } else {
-              throw "Unsupported tag format: $refName (expected core-v* or companion-v*)"
+              throw "Unsupported tag format: $refName (expected v*, core-v*, or companion-v*)"
             }
           } elseif ($eventName -eq "push" -and $refName -eq "main") {
-            # main ブランチへのマージ／プッシュ時に変更ファイルから対象を自動判定
-            # （core / companion ブランチは削除しない前提で、マージ差分とコミットメッセージで判定）
-            $beforeSha = "${{ github.event.before }}"
-            $headSha = "${{ github.sha }}"
-            $changedFiles = @()
-            if ($beforeSha -and $beforeSha -ne "0000000000000000000000000000000000000000") {
-              $changedFiles = @(git diff --name-only "$beforeSha" "$headSha")
-            } else {
-              $changedFiles = @(git diff-tree --no-commit-id --name-only -r "$headSha")
-            }
-            Write-Host "Changed files:"
-            $changedFiles | ForEach-Object { Write-Host "  $_" }
-
-            $coreChanged = @($changedFiles | Where-Object {
-              $_ -eq "VERSION" -or
-              $_ -eq "scripts/package-mod.ps1" -or
-              $_ -like "ue4ss_mod/AC8WsoModCore/*" -or
-              $_ -like "config/*" -or
-              $_ -like "audio/*" -or
-              $_ -like "subtitles/*"
-            }).Count -gt 0
-
-            $companionChanged = @($changedFiles | Where-Object {
-              $_ -eq "COMPANION_VERSION" -or
-              $_ -eq "scripts/build-companion.ps1" -or
-              $_ -eq "scripts/package-mod.ps1" -or
-              $_ -like "native/*" -or
-              $_ -like "ue4ss_mod/AC8WsoModCompanion/*"
-            }).Count -gt 0
-
-            $headMsg = (git log -1 --pretty=%B "$headSha") -join "`n"
-            if (-not $coreChanged -and -not $companionChanged) {
-              if ($headMsg -match '(?i)from\s+\S+/core\b|\bmerge branch ''core''') {
-                $coreChanged = $true
-              }
-              if ($headMsg -match '(?i)from\s+\S+/companion\b|\bmerge branch ''companion''') {
-                $companionChanged = $true
-              }
-            }
-
-            $runCore = $coreChanged
-            $runCompanion = $companionChanged
+            # main ブランチからのリリースは統合リリース v<VERSION>（タグ・タイトルとも v*）
+            $bundleTag = "v$coreVersion"
+            $runBundle = $true
           }
 
+          "run_bundle=$($runBundle.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "run_core=$($runCore.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "run_companion=$($runCompanion.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "core_version=$coreVersion" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "companion_version=$companionVersion" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "bundle_tag=$bundleTag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "core_tag=$coreTag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "companion_tag=$companionTag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "allow_clobber=$($allowClobber.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "draft=$draft" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
-          Write-Host "Plan: run_core=$runCore ($coreTag), run_companion=$runCompanion ($companionTag), allow_clobber=$allowClobber"
+          Write-Host "Plan: run_bundle=$runBundle ($bundleTag), run_core=$runCore ($coreTag), run_companion=$runCompanion ($companionTag), allow_clobber=$allowClobber"
+
+  release-bundle:
+    needs: detect-targets
+    if: needs.detect-targets.outputs.run_bundle == 'true'
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: powershell
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build and package release ZIPs
+        run: |
+          $ErrorActionPreference = "Stop"
+          .\scripts\build-companion.ps1
+          .\scripts\package-mod.ps1 -Version "${{ needs.detect-targets.outputs.core_version }}" -CompanionVersion "${{ needs.detect-targets.outputs.companion_version }}"
+
+      - name: Generate SHA-256 checksums
+        run: |
+          $ErrorActionPreference = "Stop"
+          $coreVer = "${{ needs.detect-targets.outputs.core_version }}"
+          $compVer = "${{ needs.detect-targets.outputs.companion_version }}"
+          $files = @(
+            "dist\AC8WsoMod-Core-v$coreVer.zip",
+            "dist\AC8WsoMod-Companion-v$compVer.zip",
+            "bin\AC8WsoCompanion.exe",
+            "bin\AC8WsoLauncher.dll"
+          )
+          $lines = foreach ($f in $files) {
+            if (-not (Test-Path $f)) { throw "Expected file not found: $f" }
+            $h = (Get-FileHash -Path $f -Algorithm SHA256).Hash.ToLowerInvariant()
+            $name = Split-Path -Leaf $f
+            "$h  $name"
+          }
+          Set-Content -Path "dist\SHA256SUMS.txt" -Value ($lines -join "`n") -Encoding ascii
+          Get-Content -Path "dist\SHA256SUMS.txt"
+
+      - name: Upload bundle artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ac8-wso-mod-${{ needs.detect-targets.outputs.bundle_tag }}
+          path: |
+            dist/AC8WsoMod-Core-v${{ needs.detect-targets.outputs.core_version }}.zip
+            dist/AC8WsoMod-Companion-v${{ needs.detect-targets.outputs.companion_version }}.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tag = "${{ needs.detect-targets.outputs.bundle_tag }}"
+          $coreVer = "${{ needs.detect-targets.outputs.core_version }}"
+          $compVer = "${{ needs.detect-targets.outputs.companion_version }}"
+          $coreZip = "dist\AC8WsoMod-Core-v$coreVer.zip"
+          $compZip = "dist\AC8WsoMod-Companion-v$compVer.zip"
+          $sums = "dist\SHA256SUMS.txt"
+          $allowClobber = "${{ needs.detect-targets.outputs.allow_clobber }}" -eq "true"
+
+          $prevEap = $ErrorActionPreference
+          $ErrorActionPreference = "Continue"
+          gh release view $tag *> $null
+          $releaseExists = ($LASTEXITCODE -eq 0)
+          $ErrorActionPreference = $prevEap
+
+          if ($releaseExists) {
+            if (-not $allowClobber) {
+              Write-Host "Release $tag already exists. Bump VERSION to publish a new release."
+              return
+            }
+            Write-Host "Release $tag already exists; updating assets..."
+            gh release upload $tag $coreZip $compZip $sums --clobber
+            if ($LASTEXITCODE -ne 0) { throw "Failed to upload release assets (exit=$LASTEXITCODE)" }
+            return
+          }
+
+          $notesLines = @(
+            "## AC8 WSO Radio Companion $tag",
+            "",
+            "Built directly from source in GitHub Actions (Windows runner) using ``scripts/build-companion.ps1`` and ``scripts/package-mod.ps1``.",
+            "",
+            "### Files (install BOTH for initial setup)",
+            "- ``AC8WsoMod-Core-v$coreVer.zip`` - Lua scripts, config, audio, and subtitles (no ``.exe`` / ``.dll``)",
+            "- ``AC8WsoMod-Companion-v$compVer.zip`` - ``AC8WsoCompanion.exe``, ``AC8WsoLauncher.dll``, and launcher stub",
+            "- ``SHA256SUMS.txt`` - SHA-256 checksums for the ZIPs and compiled binaries",
+            "",
+            "### Installation",
+            "- Install **both** ZIP files (Core & Companion) via ACE8 Mod Launcher (drag & drop both ZIPs and enable both under SCRIPT MODS) or extract into ``ue4ss\Mods\``.",
+            "- Single-player / offline only. Switch back to Unmodded mode (or disable UE4SS and this mod) before playing online."
+          )
+          $notesFile = Join-Path $env:RUNNER_TEMP "release-notes.md"
+          [System.IO.File]::WriteAllText($notesFile, ($notesLines -join "`n"), (New-Object System.Text.UTF8Encoding($false)))
+
+          $createArgs = @("release", "create", $tag, $coreZip, $compZip, $sums, "--title", $tag, "--notes-file", $notesFile)
+          if ("${{ needs.detect-targets.outputs.draft }}" -eq "true") {
+            $createArgs += "--draft"
+          }
+          & gh @createArgs
+          if ($LASTEXITCODE -ne 0) { throw "Failed to publish GitHub Release (exit=$LASTEXITCODE)" }
 
   release-core:
     needs: detect-targets
