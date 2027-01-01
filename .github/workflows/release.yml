@@ -253,7 +253,7 @@ jobs:
           $notesFile = Join-Path $env:RUNNER_TEMP "release-notes-core.md"
           [System.IO.File]::WriteAllText($notesFile, ($notesLines -join "`n"), (New-Object System.Text.UTF8Encoding($false)))
 
-          $createArgs = @("release", "create", $tag, $zip, $sums, "--title", "AC8 WSO Mod Core $tag", "--notes-file", $notesFile)
+          $createArgs = @("release", "create", $tag, $zip, $sums, "--title", $tag, "--notes-file", $notesFile)
           if ("${{ needs.detect-targets.outputs.draft }}" -eq "true") {
             $createArgs += "--draft"
           }
@@ -349,7 +349,7 @@ jobs:
           $notesFile = Join-Path $env:RUNNER_TEMP "release-notes-companion.md"
           [System.IO.File]::WriteAllText($notesFile, ($notesLines -join "`n"), (New-Object System.Text.UTF8Encoding($false)))
 
-          $createArgs = @("release", "create", $tag, $zip, $sums, "--title", "AC8 WSO Mod Companion $tag", "--notes-file", $notesFile)
+          $createArgs = @("release", "create", $tag, $zip, $sums, "--title", $tag, "--notes-file", $notesFile)
           if ("${{ needs.detect-targets.outputs.draft }}" -eq "true") {
             $createArgs += "--draft"
           }
