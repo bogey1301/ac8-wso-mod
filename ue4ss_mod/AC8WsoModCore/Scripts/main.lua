@@ -278,6 +278,8 @@ local function open_event_file(rotate_if_large)
     end
     local f, err = io.open(config.event_file_path, mode)
     if f then
+        -- Windows の UCRT では setvbuf("line") がフルバッファリング扱いとなるため、
+        -- 行書き込み時の即時反映は emit_event 内の flush() で保証する
         pcall(function() f:setvbuf("line") end)
         event_file = f
         return true
@@ -307,6 +309,7 @@ local function emit_event(event_type, payload)
     local line = json_encode_object(record) .. "\n"
     local ok, err = pcall(function()
         event_file:write(line)
+        event_file:flush()
     end)
     if not ok then
         log("書き込み失敗、再オープンします: " .. tostring(err))
