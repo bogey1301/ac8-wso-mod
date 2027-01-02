@@ -4,13 +4,13 @@
 $ErrorActionPreference = "Stop"
 
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
-$VersionFile = Join-Path $ProjectRoot "VERSION"
+$VersionFile = Join-Path $ProjectRoot "COMPANION_VERSION"
 if (-not (Test-Path $VersionFile)) {
-    throw "VERSION ファイルが見つかりません: $VersionFile"
+    throw "COMPANION_VERSION ファイルが見つかりません: $VersionFile"
 }
 $Version = (Get-Content -Path $VersionFile -Raw -Encoding UTF8).Trim()
 if ([string]::IsNullOrWhiteSpace($Version)) {
-    throw "VERSION ファイルが空です: $VersionFile"
+    throw "COMPANION_VERSION ファイルが空です: $VersionFile"
 }
 
 # 4要素バージョン (例: 0.1.0 -> 0.1.0.0) を生成
@@ -24,7 +24,7 @@ $Version4Comma = ($VerParts -join ',')
 $SourceDir = Join-Path $ProjectRoot "native\Companion"
 $BuildInfoPath = Join-Path $SourceDir "BuildInfo.cs"
 $BuildInfoContent = @"
-// このファイルは scripts/build-companion.ps1 がルート VERSION から自動生成します
+// このファイルは scripts/build-companion.ps1 がルート COMPANION_VERSION から自動生成します
 using System.Reflection;
 using System.Runtime.InteropServices;
 

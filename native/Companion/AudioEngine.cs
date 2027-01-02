@@ -147,30 +147,56 @@ namespace AC8WsoCompanion
 
             if (_cfg.App.PttBeep)
             {
-                bank.PttIn = LoadFirstAvailableSfx(
-                    "sfx:ptt_in",
-                    "sfx/ptt_in.wav",
-                    new string[] {
-                        Path.Combine(audioRoot, "sfx", "ptt_in.wav"),
-                        Path.Combine(sampleRoot, "sfx", "ptt_in.wav"),
-                        Path.Combine(jaRoot, "sfx", "ptt_in.wav")
-                    });
+                List<string> pttInCandidates = new List<string>();
+                AddVoicePackSfxCandidates(pttInCandidates, lang, "ptt_in.wav");
+                pttInCandidates.Add(Path.Combine(audioRoot, "sfx", "ptt_in.wav"));
+                pttInCandidates.Add(Path.Combine(sampleRoot, "sfx", "ptt_in.wav"));
+                pttInCandidates.Add(Path.Combine(jaRoot, "sfx", "ptt_in.wav"));
+                bank.PttIn = LoadFirstAvailableSfx("sfx:ptt_in", "sfx/ptt_in.wav", pttInCandidates.ToArray());
             }
             if (_cfg.App.PttBeep && _cfg.App.PttOutEnabled)
             {
-                bank.PttOut = LoadFirstAvailableSfx(
-                    "sfx:ptt_out",
-                    "sfx/ptt_out.wav",
-                    new string[] {
-                        Path.Combine(audioRoot, "sfx", "ptt_out.wav"),
-                        Path.Combine(sampleRoot, "sfx", "ptt_out.wav"),
-                        Path.Combine(jaRoot, "sfx", "ptt_out.wav")
-                    });
+                List<string> pttOutCandidates = new List<string>();
+                AddVoicePackSfxCandidates(pttOutCandidates, lang, "ptt_out.wav");
+                pttOutCandidates.Add(Path.Combine(audioRoot, "sfx", "ptt_out.wav"));
+                pttOutCandidates.Add(Path.Combine(sampleRoot, "sfx", "ptt_out.wav"));
+                pttOutCandidates.Add(Path.Combine(jaRoot, "sfx", "ptt_out.wav"));
+                bank.PttOut = LoadFirstAvailableSfx("sfx:ptt_out", "sfx/ptt_out.wav", pttOutCandidates.ToArray());
             }
 
+            Dictionary<string, int> packEventCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             foreach (KeyValuePair<string, EventRule> kv in _cfg.Events)
             {
                 string folderName = string.IsNullOrEmpty(kv.Value.Folder) ? kv.Key : kv.Value.Folder;
+
+                // 優先順①: 有効なボイスパック（上位パックから順に探索、1 件以上あるパックを採用）
+                List<WavClip> packClips = null;
+                VoicePackEntry matchedPack = null;
+                for (int p = 0; p < _cfg.VoicePacks.Count; p++)
+                {
+                    VoicePackEntry pack = _cfg.VoicePacks[p];
+                    string packFolder = Path.Combine(pack.RootPath, "audio", lang, folderName);
+                    List<WavClip> found = LoadWavFolder(kv.Key, folderName, packFolder);
+                    if (found.Count > 0)
+                    {
+                        packClips = found;
+                        matchedPack = pack;
+                        break;
+                    }
+                }
+                if (packClips != null)
+                {
+                    bank.ClipsByEvent[kv.Key] = packClips;
+                    bank.EventIsSample[kv.Key] = false;
+                    bank.EventIsSynthetic[kv.Key] = false;
+                    bank.RealCount += packClips.Count;
+                    int prevCount;
+                    packEventCounts.TryGetValue(matchedPack.Name, out prevCount);
+                    packEventCounts[matchedPack.Name] = prevCount + 1;
+                    continue;
+                }
+
+                // 優先順②: Core 本体
                 string primaryFolder = Path.Combine(audioRoot, folderName);
                 List<WavClip> clips = LoadWavFolder(kv.Key, folderName, primaryFolder);
                 if (clips.Count > 0)
@@ -202,6 +228,16 @@ namespace AC8WsoCompanion
                 bank.SyntheticCount++;
             }
 
+            if (packEventCounts.Count > 0)
+            {
+                List<string> summary = new List<string>();
+                foreach (KeyValuePair<string, int> kv in packEventCounts)
+                {
+                    summary.Add(kv.Key + "=" + kv.Value + " events");
+                }
+                Logger.Log("[Audio] Voice pack overrides (lang=" + lang + "): " + string.Join(", ", summary.ToArray()));
+            }
+
             Logger.Log(string.Format(
                 CultureInfo.InvariantCulture,
                 "[Audio] Preloaded lang={0}: real={1}, sampleFallback={2}, syntheticFallback={3}",
@@ -212,6 +248,14 @@ namespace AC8WsoCompanion
             return bank;
         }
 
+        private void AddVoicePackSfxCandidates(List<string> candidates, string lang, string fileName)
+        {
+            for (int p = 0; p < _cfg.VoicePacks.Count; p++)
+            {
+                candidates.Add(Path.Combine(_cfg.VoicePacks[p].RootPath, "audio", lang, "sfx", fileName));
+            }
+        }
+
         private WavClip LoadFirstAvailableSfx(string id, string label, string[] candidates)
         {
             for (int i = 0; i < candidates.Length; i++)
@@ -220,7 +264,12 @@ namespace AC8WsoCompanion
                 if (!File.Exists(path)) continue;
                 try
                 {
-                    return WavDsp.LoadClip(id, label, path, false, _cfg.App);
+                    WavClip clip = WavDsp.LoadClip(id, label, path, false, _cfg.App);
+                    if (IsFromAnyVoicePack(path))
+                    {
+                        Logger.Log("[Audio] Loaded SFX " + label + " from voice pack: " + path);
+                    }
+                    return clip;
                 }
                 catch (Exception ex)
                 {
@@ -228,6 +277,19 @@ namespace AC8WsoCompanion
                 }
             }
             return null;
+        }
+
+        private bool IsFromAnyVoicePack(string fullPath)
+        {
+            for (int p = 0; p < _cfg.VoicePacks.Count; p++)
+            {
+                string root = _cfg.VoicePacks[p].RootPath;
+                if (!string.IsNullOrEmpty(root) && fullPath.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         private List<WavClip> LoadWavFolder(string eventKey, string folderName, string folderPath)

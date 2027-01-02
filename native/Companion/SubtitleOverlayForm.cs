@@ -163,9 +163,10 @@ namespace AC8WsoCompanion
         private Rectangle PositionToGameWindow()
         {
             Rectangle target = Screen.PrimaryScreen.Bounds;
+            Process[] procs = null;
             try
             {
-                Process[] procs = Process.GetProcessesByName("AceCombat8");
+                procs = Process.GetProcessesByName("AceCombat8");
                 for (int i = 0; i < procs.Length; i++)
                 {
                     IntPtr hWnd = procs[i].MainWindowHandle;
@@ -186,6 +187,16 @@ namespace AC8WsoCompanion
             catch
             {
                 // プライマリモニターをフォールバック使用
+            }
+            finally
+            {
+                if (procs != null)
+                {
+                    for (int i = 0; i < procs.Length; i++)
+                    {
+                        procs[i].Dispose();
+                    }
+                }
             }
 
             double wRatio = Math.Max(0.3, Math.Min(0.95, _cfg.OverlayWidthRatio));

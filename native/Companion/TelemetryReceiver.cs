@@ -1,9 +1,7 @@
-// events.jsonl 高速テール & UDP テレメトリ受信
+// events.jsonl 高速テール受信（ファイル監視専用）
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Net;
-using System.Net.Sockets;
 using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
@@ -19,8 +17,6 @@ namespace AC8WsoCompanion
         private readonly JavaScriptSerializer _js = new JavaScriptSerializer();
 
         private Timer _pollTimer;
-        private UdpClient _udp;
-        private Thread _udpThread;
         private volatile bool _running;
         private long _fileOffset;
         private string _partialLine = "";
@@ -39,10 +35,6 @@ namespace AC8WsoCompanion
             if (_cfg.FileEnabled)
             {
                 StartFileTail();
-            }
-            if (_cfg.UdpEnabled)
-            {
-                StartUdp();
             }
         }
 
@@ -79,26 +71,19 @@ namespace AC8WsoCompanion
             {
                 try
                 {
-                    if (!File.Exists(_cfg.EventFilePath)) return;
-                    FileInfo fi = new FileInfo(_cfg.EventFilePath);
-                    if (fi.Length < _fileOffset)
-                    {
-                        _fileOffset = 0;
-                        _partialLine = "";
-                    }
-                    if (fi.Length == _fileOffset) return;
-
+                    // File.Exists / FileInfo での二重メタデータ参照を避け、1 回のオープンで長さ確認と読込を行う
                     byte[] buf;
                     using (FileStream fs = new FileStream(_cfg.EventFilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
                     {
-                        if (fs.Length < _fileOffset)
+                        long len = fs.Length;
+                        if (len < _fileOffset)
                         {
                             _fileOffset = 0;
                             _partialLine = "";
                         }
-                        if (fs.Length == _fileOffset) return;
+                        if (len == _fileOffset) return;
 
-                        int toRead = (int)Math.Min(fs.Length - _fileOffset, 4 * 1024 * 1024);
+                        int toRead = (int)Math.Min(len - _fileOffset, 4 * 1024 * 1024);
                         fs.Seek(_fileOffset, SeekOrigin.Begin);
                         buf = new byte[toRead];
                         int read = fs.Read(buf, 0, toRead);
@@ -119,46 +104,7 @@ namespace AC8WsoCompanion
                 }
                 catch
                 {
-                    // 一時的なロックは次サイクルで再試行
-                }
-            }
-        }
-
-        private void StartUdp()
-        {
-            try
-            {
-                IPAddress ip = IPAddress.Parse(_cfg.UdpHost);
-                _udp = new UdpClient(new IPEndPoint(ip, _cfg.UdpPort));
-                _udpThread = new Thread(UdpLoop);
-                _udpThread.IsBackground = true;
-                _udpThread.Start();
-                Logger.Log("[Telemetry] Listening on UDP: " + _cfg.UdpHost + ":" + _cfg.UdpPort);
-            }
-            catch (Exception ex)
-            {
-                Logger.Log("[Telemetry] Skipping UDP bind (continuing with file tail only): " + ex.Message);
-            }
-        }
-
-        private void UdpLoop()
-        {
-            IPEndPoint remote = new IPEndPoint(IPAddress.Any, 0);
-            while (_running)
-            {
-                try
-                {
-                    byte[] data = _udp.Receive(ref remote);
-                    string text = Encoding.UTF8.GetString(data).Trim();
-                    string[] lines = text.Split(new string[] { "\r\n", "\n" }, StringSplitOptions.None);
-                    for (int i = 0; i < lines.Length; i++)
-                    {
-                        HandleLine(lines[i], "udp");
-                    }
-                }
-                catch
-                {
-                    if (!_running) break;
+                    // ファイル未作成や一時的なロックは次サイクルで再試行
                 }
             }
         }
@@ -188,11 +134,6 @@ namespace AC8WsoCompanion
             {
                 _pollTimer.Dispose();
                 _pollTimer = null;
-            }
-            if (_udp != null)
-            {
-                try { _udp.Close(); } catch { }
-                _udp = null;
             }
         }
     }

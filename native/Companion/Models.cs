@@ -9,12 +9,10 @@ namespace AC8WsoCompanion
     {
         public string Language = "auto";
         public string SubtitleLanguage = "auto";
+        public string VoicePack = "";
         public bool RequireTwoSeater = true;
 
-        // IPC
-        public bool UdpEnabled = true;
-        public string UdpHost = "127.0.0.1";
-        public int UdpPort = 48100;
+        // IPC (events.jsonl ファイル監視)
         public bool FileEnabled = true;
         public string EventFilePath = "./runtime/events.jsonl";
         public int FilePollIntervalMs = 15;
@@ -133,10 +131,22 @@ namespace AC8WsoCompanion
         public string Label;
     }
 
+    internal sealed class VoicePackEntry
+    {
+        public string Id;
+        public string Name;
+        public string DirName;
+        public string RootPath;
+        public int Priority;
+        public bool Enabled;
+        public string DisabledReason = "";
+    }
+
     internal sealed class FullConfig
     {
         public string BaseDir;
         public AppConfig App = new AppConfig();
+        public List<VoicePackEntry> VoicePacks = new List<VoicePackEntry>();
         public List<AircraftEntry> Aircraft = new List<AircraftEntry>();
         public ExclusionsConfig Exclusions = new ExclusionsConfig();
         public Dictionary<string, EventRule> Events = new Dictionary<string, EventRule>(StringComparer.Ordinal);

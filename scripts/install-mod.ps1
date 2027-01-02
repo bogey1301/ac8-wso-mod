@@ -17,7 +17,12 @@ if ([string]::IsNullOrWhiteSpace($Version)) {
     }
 }
 if ([string]::IsNullOrWhiteSpace($CompanionVersion)) {
-    $CompanionVersion = $Version
+    $CompanionVersionFile = Join-Path $ProjectRoot "COMPANION_VERSION"
+    if (Test-Path $CompanionVersionFile) {
+        $CompanionVersion = (Get-Content -Path $CompanionVersionFile -Raw -Encoding UTF8).Trim()
+    } else {
+        $CompanionVersion = $Version
+    }
 }
 
 $SrcModDir = Join-Path $ProjectRoot "ue4ss_mod\AC8WsoModCore"

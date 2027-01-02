@@ -167,6 +167,18 @@ local function run_probe_dump()
                             or low:find("infinite", 1, true) ~= nil
                             or low:find("unlimited", 1, true) ~= nil
                             or low:find("ammo", 1, true) ~= nil
+                            or low:find("restart", 1, true) ~= nil
+                            or low:find("reset", 1, true) ~= nil
+                            or low:find("retry", 1, true) ~= nil
+                            or low:find("checkpoint", 1, true) ~= nil
+                            or low:find("phase", 1, true) ~= nil
+                            or low:find("time", 1, true) ~= nil
+                            or low:find("elapsed", 1, true) ~= nil
+                            or low:find("score", 1, true) ~= nil
+                            or low:find("kill", 1, true) ~= nil
+                            or low:find("count", 1, true) ~= nil
+                            or low:find("start", 1, true) ~= nil
+                            or low:find("begin", 1, true) ~= nil
                     end
                     if matched then
                         if ptype == "BoolProperty" or ptype == "IntProperty" or ptype == "ByteProperty"
@@ -221,13 +233,38 @@ local function run_probe_dump()
         pcall(function() gi_map_mgr = gi.MapChangeManager_ end)
         pcall(function() gi_user_mgr = gi.UserDataManager_ end)
     end
+    dump_object_info(writer, "GameMode.PhaseTransition", gm_phase_trans)
     dump_scalar_values("GameMode.MissionConfig", gm_mission_cfg, 3, false)
     dump_scalar_values("GameMode.PhaseTransition", gm_phase_trans, 3, false)
+    dump_scalar_values("PlayerController", pc, 2, true)
     dump_object_info(writer, "GameInstance.GameInstanceStateManager_", gi_state_mgr)
     dump_scalar_values("GameInstance.GameInstanceStateManager_", gi_state_mgr, 3, false)
     dump_object_info(writer, "GameInstance.MapChangeManager_", gi_map_mgr)
     dump_scalar_values("GameInstance.MapChangeManager_", gi_map_mgr, 3, false)
     dump_scalar_values("GameInstance.UserDataManager_", gi_user_mgr, 3, true)
+
+    -- ミッションリスタート時のオブジェクト再利用・時刻巻き戻り確認用スナップショット
+    writer:write("\n=== Restart Detection Snapshot ===\n")
+    writer:write("  addr PlayerPawn:      " .. tostring(get_obj_addr(pawn)) .. "\n")
+    writer:write("  addr PlayerController:" .. tostring(get_obj_addr(pc)) .. "\n")
+    writer:write("  addr HUD:             " .. tostring(get_obj_addr(hud)) .. "\n")
+    writer:write("  addr GameState:       " .. tostring(get_obj_addr(gs)) .. "\n")
+    writer:write("  addr GameMode:        " .. tostring(get_obj_addr(gm)) .. "\n")
+    writer:write("  addr PhaseTransition: " .. tostring(get_obj_addr(gm_phase_trans)) .. "\n")
+    writer:write("  addr MissionConfig:   " .. tostring(get_obj_addr(gm_mission_cfg)) .. "\n")
+    if is_valid(gs) then
+        local ok_st, swt = pcall(function() return gs:GetServerWorldTimeSeconds() end)
+        writer:write("  gs:GetServerWorldTimeSeconds(): " .. tostring(ok_st and swt or "ERR") .. "\n")
+    end
+    if is_valid(pawn) then
+        local world = nil
+        pcall(function() world = pawn:GetWorld() end)
+        writer:write("  addr World:           " .. tostring(get_obj_addr(world)) .. "\n")
+        if is_valid(world) then
+            local ok_wt, wt = pcall(function() return world:GetTimeSeconds() end)
+            writer:write("  world:GetTimeSeconds():         " .. tostring(ok_wt and wt or "ERR") .. "\n")
+        end
+    end
 
     -- GameMode.MissionConfig のサブオブジェクトや値取得用関数も呼んでみる
     if is_valid(gi_state_mgr) then

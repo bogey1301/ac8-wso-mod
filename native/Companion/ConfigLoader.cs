@@ -27,14 +27,13 @@ namespace AC8WsoCompanion
                 {
                     cfg.App.Language = JsonHelper.GetString(root, "language", cfg.App.Language);
                     cfg.App.SubtitleLanguage = JsonHelper.GetString(root, "subtitleLanguage", cfg.App.Language);
+                    cfg.App.VoicePack = JsonHelper.GetString(root, "voicePack", cfg.App.VoicePack);
                     cfg.App.RequireTwoSeater = JsonHelper.GetBool(root, "requireTwoSeater", cfg.App.RequireTwoSeater);
 
                     IDictionary<string, object> ipc = JsonHelper.AsDict(GetObj(root, "ipc"));
                     if (ipc != null)
                     {
-                        cfg.App.UdpEnabled = JsonHelper.GetBool(ipc, "udpEnabled", cfg.App.UdpEnabled);
-                        cfg.App.UdpHost = JsonHelper.GetString(ipc, "udpHost", cfg.App.UdpHost);
-                        cfg.App.UdpPort = JsonHelper.GetInt(ipc, "udpPort", cfg.App.UdpPort);
+                        // 旧 app.json に udp* キーが残っていても後方互換のため無視する
                         cfg.App.FileEnabled = JsonHelper.GetBool(ipc, "fileEnabled", cfg.App.FileEnabled);
                         cfg.App.EventFilePath = JsonHelper.GetString(ipc, "eventFilePath", cfg.App.EventFilePath);
                         cfg.App.FilePollIntervalMs = JsonHelper.GetInt(ipc, "filePollIntervalMs", cfg.App.FilePollIntervalMs);
@@ -174,6 +173,9 @@ namespace AC8WsoCompanion
                 }
             }
 
+            // 兄弟フォルダ型ボイスパックを検出（enabled.txt 有りかつ mods.txt で無効化されていないもの）
+            cfg.VoicePacks = VoicePackLoader.Discover(baseDir, cfg.App.VoicePack, js);
+
             // subtitles/<lang>.json と subtitles/sample/<lang>.json を全言語ロード（音声の ja/en とは独立）
             string subtitlesRootDir = Path.Combine(baseDir, "subtitles");
             if (Directory.Exists(subtitlesRootDir))
@@ -204,6 +206,30 @@ namespace AC8WsoCompanion
                             cfg.SampleSubtitlesByLang[langName] = ssc;
                         }
                     }
+                }
+            }
+
+            // 有効なボイスパックの字幕を下位 → 上位の順でオーバーライドマージ（上位パック優先）
+            for (int p = cfg.VoicePacks.Count - 1; p >= 0; p--)
+            {
+                VoicePackEntry pack = cfg.VoicePacks[p];
+                string packSubDir = Path.Combine(pack.RootPath, "subtitles");
+                if (!Directory.Exists(packSubDir)) continue;
+                string[] packSubFiles = Directory.GetFiles(packSubDir, "*.json");
+                for (int i = 0; i < packSubFiles.Length; i++)
+                {
+                    string langName = Path.GetFileNameWithoutExtension(packSubFiles[i]);
+                    if (string.IsNullOrWhiteSpace(langName)) continue;
+                    SubtitlesConfig overlay = LoadSubtitlesFile(js, packSubFiles[i], langName + "@" + pack.DirName);
+                    if (overlay == null) continue;
+                    SubtitlesConfig target;
+                    if (!cfg.SubtitlesByLang.TryGetValue(langName, out target))
+                    {
+                        target = new SubtitlesConfig();
+                        cfg.SubtitlesByLang[langName] = target;
+                    }
+                    MergeSubtitles(target, overlay);
+                    Logger.Log("[Subtitles] Merged override lang=" + langName + " from voice pack: " + pack.Name);
                 }
             }
             string activeAudioLang = NormalizeLanguageSetting(cfg.App.Language, "ja");
@@ -247,6 +273,23 @@ namespace AC8WsoCompanion
             if (cfg.SubtitlesByLang.TryGetValue(key, out result)) return true;
             if (cfg.SampleSubtitlesByLang.TryGetValue(key, out result)) return true;
             return false;
+        }
+
+        private static void MergeSubtitles(SubtitlesConfig target, SubtitlesConfig overlay)
+        {
+            if (target == null || overlay == null) return;
+            if (!string.IsNullOrWhiteSpace(overlay.Speaker))
+            {
+                target.Speaker = overlay.Speaker;
+            }
+            foreach (KeyValuePair<string, string> kv in overlay.Events)
+            {
+                target.Events[kv.Key] = kv.Value;
+            }
+            foreach (KeyValuePair<string, string> kv in overlay.Clips)
+            {
+                target.Clips[kv.Key] = kv.Value;
+            }
         }
 
         private static SubtitlesConfig LoadSubtitlesFile(JavaScriptSerializer js, string subPath, string langName)
